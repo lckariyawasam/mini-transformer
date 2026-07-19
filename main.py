@@ -13,15 +13,21 @@ if __name__ == "__main__":
 
     print("Vocabulary size:", encoder_decoder.get_vocab_size())
     print("="*50)
-    
-    # Example encoding and decoding
-    encoded = encoder_decoder.encode(text_data[:100])  # Encode the first 50 characters
-    print("Encoded:", "="*40)
-    print(encoded)
-    print("="*50)
-    
-    decoded = encoder_decoder.decode(encoded)
 
-    print("Decoded:", "="*40)
-    print(decoded)
-    print("="*50)
+
+    for x,y in batch_sample(text_data, batch_size=128):
+        print("Input:", x)
+        print("Target:", y)
+        print("="*50)
+    
+        # Example encoding and decoding
+        encoded = encoder_decoder.encode(x)
+        print("Encoded:", "="*40)
+        print(encoded)
+        print("="*50)
+        
+        decoded = encoder_decoder.decode(encoded)
+
+        print("Decoded:", "="*40)
+        print(decoded)
+        print("="*50)
