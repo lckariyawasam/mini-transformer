@@ -1,3 +1,8 @@
+import logging
+
+logger = logging.getLogger(__name__)
+
+
 ## Load the text file and return the content as a string
 def load_text_file(file_path):
     """
@@ -9,7 +14,9 @@ def load_text_file(file_path):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+
     # Example usage
     file_path = "datasets/tinyshakes.txt"
     content = load_text_file(file_path)
-    print(content)
+    logger.info(content)

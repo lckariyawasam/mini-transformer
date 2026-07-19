@@ -1,3 +1,8 @@
+import logging
+
+logger = logging.getLogger(__name__)
+
+
 class EncodeDecode:
     def __init__(self, text):
         characters = sorted(set(text))
@@ -16,12 +21,14 @@ class EncodeDecode:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+
     # Example usage
     text = "Hello, World!"
     encoder_decoder = EncodeDecode(text)
-    
+
     encoded = encoder_decoder.encode(text)
-    print("Encoded:", encoded)
-    
+    logger.info("Encoded: %s", encoded)
+
     decoded = encoder_decoder.decode(encoded)
-    print("Decoded:", decoded)
+    logger.info("Decoded: %s", decoded)
