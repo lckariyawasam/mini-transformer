@@ -1,3 +1,4 @@
+import math
 import torch
 import torch.nn as nn
 import logging
@@ -48,11 +49,13 @@ class NaiveMultiHeadAttention(nn.Module):
         super(NaiveMultiHeadAttention, self).__init__()
         assert dim % num_heads == 0, "Embedding dimension must be divisible by number of heads"
         self.heads = nn.ModuleList([SelfAttentionHead(dim // num_heads, dropout, seq_len) for _ in range(num_heads)])
-        self.linear = nn.Linear(dim, dim)
+        self.linear1 = nn.Linear(dim, dim)
+        self.linear2 = nn.Linear(dim, dim)
 
     def forward(self, x):
         logger.debug("NaiveMultiHeadAttention input shape: %s", x.shape)
 
+        x = self.linear1(x)
         x_split = torch.chunk(x, len(self.heads), dim=-1)
         head_outputs = [head(x_split[i]) for i, head in enumerate(self.heads)]
         logger.debug("NaiveMultiHeadAttention head outputs shapes: %s", [h.shape for h in head_outputs])
@@ -63,10 +66,71 @@ class NaiveMultiHeadAttention(nn.Module):
         return output
     
 
+class MultiHeadAttention(nn.Module):
+    """
+    An efficient implementation of multi-head self-attention
+    by using a single linear layer to project queries, keys, and values
+    for all heads at once.
+    """
+    def __init__(self, dims, num_heads, dropout=0, seq_len=32):
+        super(MultiHeadAttention, self).__init__()
+        assert dims % num_heads == 0, "Embedding dimension must be divisible by number of heads"
+
+        self.dims = dims
+        self.seq_len = seq_len
+        self.num_heads = num_heads
+        self.head_dims = dims // num_heads
+
+
+        self.qkv_proj = nn.Linear(dims, 3 * dims)
+        self.dropout = nn.Dropout(dropout)
+        self.linear = nn.Linear(dims, dims)
+        self.sqrt_d = math.sqrt(self.head_dims)
+
+        causal_mask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool()
+        self.register_buffer("causal_mask", causal_mask)
+
+
+    def forward(self, x):
+        batch_size, seq_len, _ = x.shape
+
+        # Compute the queries, keys, and values for all heads in one go
+        qkv = self.qkv_proj(x)
+
+        # Split the combined QKV tensor into separate Q, K, and V tensors
+        q, k, v = torch.chunk(qkv, 3, dim=-1)
+
+        # Reshape Q, K, and V to have separate dimensions for heads
+        q = q.view(batch_size, seq_len, self.num_heads, self.head_dims)
+        k = k.view(batch_size, seq_len, self.num_heads, self.head_dims)
+        v = v.view(batch_size, seq_len, self.num_heads, self.head_dims)
+
+        # Swap the head and sequence dimensions for Q, K, and V
+        # This makes heads a batch dimension, allowing for parallel computation across heads
+        q, k, v = q.transpose(1,2), k.transpose(1,2), v.transpose(1,2)
+
+        # Compute the attention scores using the scaled dot-product attention formula
+        attention_scores = torch.matmul(q, k.transpose(-1, -2)) / self.sqrt_d
+
+        ## Masking
+        masked_attention_scores = attention_scores.masked_fill(self.causal_mask[:seq_len, :seq_len], float('-inf'))
+        softmax_attention_scores = torch.softmax(masked_attention_scores, dim=-1)
+
+        softmax_attention_scores = self.dropout(softmax_attention_scores)
+
+        output = torch.matmul(softmax_attention_scores, v)
+        output = output.transpose(1,2)
+        output = output.reshape(batch_size, seq_len, self.dims)
+
+        output = self.linear(output)
+
+        return output
+
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.DEBUG, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
     x = torch.randn(4,32,64)
-    mha = NaiveMultiHeadAttention(dim=64, num_heads=4, seq_len=32)
-    mha(x)
+    mha = MultiHeadAttention(dims=64, num_heads=4, dropout=0, seq_len=32)
+    mha_output = mha(x)
+    print("MultiHeadAttention output shape:", mha_output.shape)
