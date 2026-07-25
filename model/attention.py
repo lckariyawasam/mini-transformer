@@ -60,7 +60,7 @@ class NaiveMultiHeadAttention(nn.Module):
         head_outputs = [head(x_split[i]) for i, head in enumerate(self.heads)]
         logger.debug("NaiveMultiHeadAttention head outputs shapes: %s", [h.shape for h in head_outputs])
         concatenated = torch.cat(head_outputs, dim=-1)
-        output = self.linear(concatenated)
+        output = self.linear2(concatenated)
 
         logger.debug("NaiveMultiHeadAttention output shape: %s", output.shape)
         return output
