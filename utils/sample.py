@@ -3,18 +3,18 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def batch_sample(data, batch_size=256):
+def batch_sample(data, context_len=256):
     """
     Generates batches of data for training.
     Each batch consists of a sequence of input data and the corresponding target data (next token in the sequence).
     """
-    for i in range(0, len(data) - 1, batch_size):
-        x = data[i:i + batch_size]
-        y = data[i + 1:i + batch_size + 1]
-        if len(x) < batch_size:
+    for i in range(0, len(data) - 1, context_len):
+        x = data[i:i + context_len]
+        y = data[i + 1:i + context_len + 1]
+        if len(x) < context_len:
             ## Pad the last batch if it's smaller than the batch size
-            x = x + " " * (batch_size - len(x))  # Assuming 0 is the padding token
-            y = y + " " * (batch_size - len(y))  # Assuming 0 is the padding token
+            x = x + " " * (context_len - len(x))  # Assuming 0 is the padding token
+            y = y + " " * (context_len - len(y))  # Assuming 0 is the padding token
         yield x, y
 
 
