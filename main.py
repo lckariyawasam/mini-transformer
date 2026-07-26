@@ -3,6 +3,7 @@ import torch
 
 from utils import *
 from model import Transformer
+from utils.sample import EncodedTextDataloader, SimpleTextDataset
 
 DATA_PATH = "data/tinyshakes.txt"
 
@@ -28,6 +29,23 @@ CONFIG = {
     "context_len": 256
 }
 
+def build_param_groups(model, weight_decay=0.1):
+    """Split params into decay (2D weights) and no-decay (biases, norms) groups."""
+    decay, no_decay = [], []
+    for param in model.parameters():
+        if not param.requires_grad:
+            continue
+        if param.dim() >= 2:
+            decay.append(param)
+        else:
+            no_decay.append(param)
+
+    return [
+        {"params": decay, "weight_decay": weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ]
+
+
 def _overfit_batch(model, optimizer, criterion, x, y, num_epochs=300):
     model.train()
     for epoch in range(num_epochs):
@@ -38,6 +56,27 @@ def _overfit_batch(model, optimizer, criterion, x, y, num_epochs=300):
         optimizer.step()
 
         print(f'Epoch [{epoch + 1}/{num_epochs}], Loss: {loss.item():.4f}')
+
+
+def training_loop(model, optimizer, criterion, dataloader, num_epochs=10):
+    model.train()
+    for epoch in range(num_epochs):
+        total_loss = 0
+        for batch_num, (x, y) in enumerate(dataloader):
+            optimizer.zero_grad()
+            output = model(x)
+            loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
+            loss.backward()
+
+            # Gradient clipping to prevent exploding gradients
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+
+            optimizer.step()
+
+            total_loss += loss.item()
+
+        avg_loss = total_loss / len(dataloader)
+        logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}')
 
 
 if __name__ == "__main__":
@@ -64,7 +103,13 @@ if __name__ == "__main__":
 
 
     model = Transformer(**CONFIG)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+    param_groups = build_param_groups(model, weight_decay=0.1)
+    optimizer = torch.optim.AdamW(param_groups, lr=0.001, betas=(0.9, 0.95))
     criterion = torch.nn.CrossEntropyLoss()
 
-    _overfit_batch(model, optimizer, criterion, x, y, num_epochs=300)
+    # _overfit_batch(model, optimizer, criterion, x, y, num_epochs=300)
+
+    train_dataset = SimpleTextDataset(text_data, context_len=CONFIG["context_len"])
+    train_dataloader = EncodedTextDataloader(train_dataset, batch_size=16, shuffle=True, drop_last=True)
+
+    training_loop(model, optimizer, criterion, train_dataloader, num_epochs=20)
