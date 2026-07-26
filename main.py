@@ -7,11 +7,10 @@ from utils import *
 from model import Transformer
 from utils.sample import EncodedTextDataloader, SimpleTextDataset
 
-DATA_PATH = "data/tinyshakes.txt"
-
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
+DATA_PATH = "data/tinyshakes.txt"
 
 CONFIG_SIMPLE = {
     "vocab_size": 65,
@@ -19,7 +18,8 @@ CONFIG_SIMPLE = {
     "num_heads": 4,
     "num_layers": 2,
     "dropout": 0,
-    "context_len": 32
+    "context_len": 32,
+    "batch_size": 16
 }
 
 CONFIG = {
@@ -28,8 +28,16 @@ CONFIG = {
     "num_heads": 6,
     "num_layers": 6,
     "dropout": 0.1,
-    "context_len": 256
+    "context_len": 256,
+    "batch_size": 16
 }
+
+def get_device():
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
 def build_param_groups(model, weight_decay=0.1):
     """Split params into decay (2D weights) and no-decay (biases, norms) groups."""
@@ -48,8 +56,9 @@ def build_param_groups(model, weight_decay=0.1):
     ]
 
 
-def _overfit_batch(model, optimizer, criterion, x, y, num_epochs=300):
+def _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300):
     model.train()
+    x, y = x.to(device), y.to(device)
     for epoch in range(num_epochs):
         optimizer.zero_grad()
         output = model(x)
@@ -60,12 +69,13 @@ def _overfit_batch(model, optimizer, criterion, x, y, num_epochs=300):
         print(f'Epoch [{epoch + 1}/{num_epochs}], Loss: {loss.item():.4f}')
 
 
-def training_loop(model, optimizer, criterion, dataloader, num_epochs=10):
+def training_loop(model, optimizer, criterion, dataloader, device, num_epochs=10):
     model.train()
     for epoch in range(num_epochs):
         total_loss = 0
         progress = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{num_epochs}")
-        for batch_num, (x, y) in enumerate(progress):
+        for x, y in progress:
+            x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
             output = model(x)
             loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
@@ -89,6 +99,9 @@ if __name__ == "__main__":
     logger.info("Loaded text data:")
     logger.info(text_data[:100])  # Log the first 100 characters of the loaded text
 
+    device = get_device()
+    logger.info("Using device: %s", device)
+
     # Initialize the encoder/decoder with the loaded text
     encoder_decoder = EncodeDecode(text_data)
 
@@ -106,14 +119,16 @@ if __name__ == "__main__":
     logger.debug("Sampled target batch: %s", y)
 
 
-    model = Transformer(**CONFIG)
+    model = Transformer(**CONFIG).to(device)
     param_groups = build_param_groups(model, weight_decay=0.1)
     optimizer = torch.optim.AdamW(param_groups, lr=0.001, betas=(0.9, 0.95))
     criterion = torch.nn.CrossEntropyLoss()
 
-    # _overfit_batch(model, optimizer, criterion, x, y, num_epochs=300)
+    # _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300)
 
-    train_dataset = SimpleTextDataset(text_data, context_len=CONFIG["context_len"])
-    train_dataloader = EncodedTextDataloader(train_dataset, batch_size=16, shuffle=True, drop_last=True)
+    config = CONFIG
 
-    training_loop(model, optimizer, criterion, train_dataloader, num_epochs=20)
+    train_dataset = SimpleTextDataset(text_data, context_len=config["context_len"])
+    train_dataloader = EncodedTextDataloader(train_dataset, batch_size=config["batch_size"], shuffle=True, drop_last=True)
+
+    training_loop(model, optimizer, criterion, train_dataloader, device, num_epochs=20)

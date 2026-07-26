@@ -39,7 +39,7 @@ class TransformerBlock(nn.Module):
 
 
 class Transformer(nn.Module):
-    def __init__(self, vocab_size, dims=64, num_heads=4, num_layers=2, dropout=0, context_len=32):
+    def __init__(self, vocab_size, dims=64, num_heads=4, num_layers=2, dropout=0, context_len=32, **kwargs):
         super(Transformer, self).__init__()
         self.vocab_size = vocab_size
         self.dims = dims
