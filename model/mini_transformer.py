@@ -1,7 +1,6 @@
-import math
 import torch
 import torch.nn as nn
-from attention import SelfAttentionHead, MultiHeadAttention
+from .attention import SelfAttentionHead, MultiHeadAttention
 
 import logging
 
@@ -40,25 +39,25 @@ class TransformerBlock(nn.Module):
 
 
 class Transformer(nn.Module):
-    def __init__(self, vocab_size, dims=64, num_heads=4, num_layers=2, dropout=0, seq_len=32):
+    def __init__(self, vocab_size, dims=64, num_heads=4, num_layers=2, dropout=0, context_len=32):
         super(Transformer, self).__init__()
         self.vocab_size = vocab_size
         self.dims = dims
-        self.seq_len = seq_len
+        self.seq_len = context_len
 
         self.token_embedding = nn.Embedding(vocab_size, dims)
-        self.positional_embedding = nn.Embedding(seq_len, dims)
-        self.register_buffer("position_ids", torch.arange(seq_len, dtype=torch.long))
+        self.positional_embedding = nn.Embedding(context_len, dims)
+        self.register_buffer("position_ids", torch.arange(context_len, dtype=torch.long))
         self.embedding_dropout = nn.Dropout(dropout)
         self.transformer_blocks = nn.Sequential(
-            *[TransformerBlock(dims, num_heads, dropout, seq_len) for _ in range(num_layers)]
+            *[TransformerBlock(dims, num_heads, dropout, context_len) for _ in range(num_layers)]
         )
         # Final layer normalization is added since pre normalization is used in the transformer blocks
         self.final_ln = nn.LayerNorm(dims) 
         self.lm_head = nn.Linear(dims, vocab_size, bias=False)
 
 
-        nn.init.normal_(self.token_embedding.weight, mean=0.0, std=1.0 / math.sqrt(dims))
+        nn.init.normal_(self.token_embedding.weight, mean=0.0, std=0.02)
         self.lm_head.weight = self.token_embedding.weight  # Weight tying
 
 
@@ -66,7 +65,7 @@ class Transformer(nn.Module):
         assert x.dim() == 2, "Input tensor must be of shape (batch_size, seq_len)"
         assert x.size(1) <= self.seq_len, "Input sequence length exceeds the maximum sequence length of the model"
 
-        token_embeddings = self.token_embedding(x) * math.sqrt(self.dims)
+        token_embeddings = self.token_embedding(x)
         x = token_embeddings + self.positional_embedding(self.position_ids[:x.size(1)])
         x = self.embedding_dropout(x)
 
@@ -87,10 +86,10 @@ if __name__ == "__main__":
     embed_dim = 64
     num_heads = 4
     num_layers = 2
-    seq_len = 32
+    context_len = 32
     batch_size = 4
 
-    model = Transformer(vocab_size, embed_dim, num_heads, num_layers, seq_len=seq_len)
+    model = Transformer(vocab_size, embed_dim, num_heads, num_layers, context_len=context_len)
     input_data = torch.randint(0, 65, (4, 32)) 
     output_data = model(input_data)
 
