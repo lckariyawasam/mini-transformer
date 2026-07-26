@@ -1,6 +1,8 @@
 import logging
 import torch
 
+from tqdm import tqdm
+
 from utils import *
 from model import Transformer
 from utils.sample import EncodedTextDataloader, SimpleTextDataset
@@ -62,7 +64,8 @@ def training_loop(model, optimizer, criterion, dataloader, num_epochs=10):
     model.train()
     for epoch in range(num_epochs):
         total_loss = 0
-        for batch_num, (x, y) in enumerate(dataloader):
+        progress = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{num_epochs}")
+        for batch_num, (x, y) in enumerate(progress):
             optimizer.zero_grad()
             output = model(x)
             loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
@@ -74,6 +77,7 @@ def training_loop(model, optimizer, criterion, dataloader, num_epochs=10):
             optimizer.step()
 
             total_loss += loss.item()
+            progress.set_postfix(loss=loss.item())
 
         avg_loss = total_loss / len(dataloader)
         logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}')
