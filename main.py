@@ -1,6 +1,6 @@
+import argparse
 import logging
 import torch
-
 from tqdm import tqdm
 
 from utils import *
@@ -94,6 +94,11 @@ def training_loop(model, optimizer, criterion, dataloader, device, num_epochs=10
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Train the mini-transformer.")
+    parser.add_argument("--batch-size", type=int, default=None,
+                        help="Override the batch size from the config.")
+    args = parser.parse_args()
+
     # Load the text data
     text_data = load_text_file(DATA_PATH)
     logger.info("Loaded text data:")
@@ -128,7 +133,10 @@ if __name__ == "__main__":
 
     config = CONFIG
 
+    batch_size = args.batch_size if args.batch_size is not None else config["batch_size"]
+    logger.info("Using batch size: %s", batch_size)
+
     train_dataset = SimpleTextDataset(text_data, context_len=config["context_len"])
-    train_dataloader = EncodedTextDataloader(train_dataset, batch_size=config["batch_size"], shuffle=True, drop_last=True)
+    train_dataloader = EncodedTextDataloader(train_dataset, batch_size=batch_size, shuffle=True, drop_last=True)
 
     training_loop(model, optimizer, criterion, train_dataloader, device, num_epochs=20)
