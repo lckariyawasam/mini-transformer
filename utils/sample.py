@@ -33,11 +33,18 @@ class SimpleTextDataset(Dataset):
         self.encoded = torch.tensor(self.encoder_decoder.encode(data), dtype=torch.int16)
 
     def __len__(self):
-        return len(self.data) - self.context_len
+        # nanoGPT-style: an "epoch" is a fixed number of random-offset draws
+        # rather than every character offset. Size it to ~one corpus-worth of
+        # tokens (each window covers context_len tokens), so we sample about as
+        # much data per epoch as the corpus holds -- just randomly, not strided.
+        return len(self.data) // self.context_len
 
     def __getitem__(self, idx):
-        x = self.encoded[idx:idx + self.context_len].long()
-        y = self.encoded[idx + 1:idx + self.context_len + 1].long()
+        # idx is ignored: draw a random start offset into the corpus so each
+        # window is independent and batches are decorrelated (no shuffle needed).
+        i = torch.randint(0, len(self.encoded) - self.context_len, (1,)).item()
+        x = self.encoded[i:i + self.context_len].long()
+        y = self.encoded[i + 1:i + self.context_len + 1].long()
         return x, y
 
 
