@@ -26,20 +26,18 @@ class SimpleTextDataset(Dataset):
         self.data = data
         self.context_len = context_len
         self.encoder_decoder = EncodeDecode(data)
+        # Encode the whole corpus once up front. Sliding windows overlap heavily,
+        # so encoding per-item would re-encode each character ~context_len times
+        # every epoch. Cache it as int16 (char-level vocab is tiny) and cast the
+        # sliced view to long on demand in __getitem__.
+        self.encoded = torch.tensor(self.encoder_decoder.encode(data), dtype=torch.int16)
 
     def __len__(self):
         return len(self.data) - self.context_len
 
     def __getitem__(self, idx):
-        x = self.data[idx:idx + self.context_len]
-        y = self.data[idx + 1:idx + self.context_len + 1]
-        if len(x) < self.context_len:
-            ## Pad the last batch if it's smaller than the batch size
-            x = x + " " * (self.context_len - len(x))  # Assuming 0 is the padding token
-            y = y + " " * (self.context_len - len(y))  # Assuming 0 is the padding token
-
-        x = torch.tensor(self.encoder_decoder.encode(x), dtype=torch.long)
-        y = torch.tensor(self.encoder_decoder.encode(y), dtype=torch.long)
+        x = self.encoded[idx:idx + self.context_len].long()
+        y = self.encoded[idx + 1:idx + self.context_len + 1].long()
         return x, y
 
 
