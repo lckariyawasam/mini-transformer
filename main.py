@@ -1,12 +1,11 @@
 import argparse
 import logging
 import torch
-from tqdm import tqdm
 
 from utils import load_text_file, CSVLogger
 from model import Transformer
 from utils.sample import get_train_test_dataloaders
-from trainer.lr_schedule import get_lr_scheduler
+from trainer import get_lr_scheduler, training_loop
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -74,52 +73,6 @@ def _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300):
         optimizer.step()
 
         print(f'Epoch [{epoch + 1}/{num_epochs}], Loss: {loss.item():.4f}')
-
-
-def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, test_dataloader, device, num_epochs=10, metrics_logger=None):
-    for epoch in range(num_epochs):
-        model.train()
-        total_loss = 0
-        progress = tqdm(train_dataloader, desc=f"Epoch {epoch + 1}/{num_epochs}")
-        for x, y in progress:
-            x, y = x.to(device), y.to(device)
-            optimizer.zero_grad(set_to_none=True)
-            output = model(x)
-            loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
-            loss.backward()
-
-            # Gradient clipping to prevent exploding gradients
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-
-            optimizer.step()
-            lr_scheduler.step()  # Advance the LR schedule once per optimizer step
-
-            total_loss += loss.item()
-            progress.set_postfix(loss=loss.item())
-
-        avg_loss = total_loss / len(train_dataloader)
-        logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}, Learning Rate: {optimizer.param_groups[0]["lr"]:.6f}')
-
-
-        # Evaluate on the test set
-        model.eval()
-        with torch.no_grad():
-            total_test_loss = 0
-            for x, y in test_dataloader:
-                x, y = x.to(device), y.to(device)
-                output = model(x)
-                test_loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
-                total_test_loss += test_loss.item()
-
-            avg_test_loss = total_test_loss / len(test_dataloader)
-            logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Test Loss: {avg_test_loss:.4f}')
-
-        if metrics_logger is not None:
-            metrics_logger.log(
-                epoch=epoch + 1,
-                train_loss=avg_loss,
-                val_loss=avg_test_loss,
-            )
 
 
 if __name__ == "__main__":
