@@ -6,6 +6,7 @@ from tqdm import tqdm
 from utils import load_text_file, CSVLogger
 from model import Transformer
 from utils.sample import get_train_test_dataloaders
+from trainer.lr_schedule import get_lr_scheduler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ def _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300):
         print(f'Epoch [{epoch + 1}/{num_epochs}], Loss: {loss.item():.4f}')
 
 
-def training_loop(model, optimizer, criterion, train_dataloader, test_dataloader, device, num_epochs=10, metrics_logger=None):
+def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, test_dataloader, device, num_epochs=10, metrics_logger=None):
     for epoch in range(num_epochs):
         model.train()
         total_loss = 0
@@ -91,12 +92,13 @@ def training_loop(model, optimizer, criterion, train_dataloader, test_dataloader
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
 
             optimizer.step()
+            lr_scheduler.step()  # Advance the LR schedule once per optimizer step
 
             total_loss += loss.item()
             progress.set_postfix(loss=loss.item())
 
         avg_loss = total_loss / len(train_dataloader)
-        logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}')
+        logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}, Learning Rate: {optimizer.param_groups[0]["lr"]:.6f}')
 
 
         # Evaluate on the test set
@@ -150,6 +152,12 @@ if __name__ == "__main__":
         data, test_size=0.1, context_len=config["context_len"], batch_size=batch_size
     )
 
+    warm_up_steps = 100
+    total_steps = config["num_epochs"] * len(train_dataloader)
+    lr_scheduler = get_lr_scheduler(
+        optimizer, warm_up_steps=warm_up_steps, total_steps=total_steps, eta_min=1e-8
+    )
+
     metrics_logger = CSVLogger(config={**config, "batch_size": batch_size, "device": str(device)})
     logger.info("Logging metrics to: %s", metrics_logger.path)
     logger.info("Logging config to: %s", metrics_logger.config_path)
@@ -158,6 +166,7 @@ if __name__ == "__main__":
         model,
         optimizer,
         criterion,
+        lr_scheduler,
         train_dataloader,
         test_dataloader,
         device,
