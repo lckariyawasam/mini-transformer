@@ -1,0 +1,111 @@
+"""Compare metrics across runs logged by utils.csv_logger.
+
+Reads every ``<run>.csv`` (and optional ``<run>.json`` config sidecar) under a
+runs directory and renders a single self-contained, interactive HTML report:
+one loss-curve panel per metric, a shared toggleable legend, and a config diff
+table. Stdlib only -- no pip installs, works offline.
+
+Usage:
+    python visualize/compare.py                 # reads ./runs, opens the report
+    python visualize/compare.py --runs-dir runs --out report.html --no-open
+"""
+import argparse
+import csv
+import glob
+import json
+import os
+import webbrowser
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+X_FIELD = "epoch"  # column used for the x-axis when present
+
+
+def load_runs(runs_dir):
+    """Return a list of run dicts sorted by name.
+
+    Each run: {name, x (list|None), metrics {name: [float|None]}, config {}}.
+    A metric is any numeric column other than the x-axis column; this keeps the
+    loader working even if a run uses custom fieldnames.
+    """
+    runs = []
+    for csv_path in sorted(glob.glob(os.path.join(runs_dir, "*.csv"))):
+        with open(csv_path, newline="") as f:
+            reader = csv.DictReader(f)
+            fields = reader.fieldnames or []
+            rows = list(reader)
+
+        cols = {fld: [] for fld in fields}
+        for r in rows:
+            for fld in fields:
+                v = r.get(fld)
+                try:
+                    cols[fld].append(float(v))
+                except (TypeError, ValueError):
+                    cols[fld].append(None)
+
+        x = cols.get(X_FIELD)
+        metrics = {
+            fld: vals
+            for fld, vals in cols.items()
+            if fld != X_FIELD and any(v is not None for v in vals)
+        }
+
+        config = {}
+        json_path = os.path.splitext(csv_path)[0] + ".json"
+        if os.path.exists(json_path):
+            try:
+                with open(json_path) as f:
+                    config = json.load(f)
+            except (json.JSONDecodeError, OSError):
+                config = {}
+
+        runs.append(
+            {
+                "name": Path(csv_path).stem,
+                "x": x,
+                "metrics": metrics,
+                "config": config,
+            }
+        )
+    return runs
+
+
+def build_report(runs, out_path):
+    # Metric panels in first-seen order across all runs.
+    metric_order = []
+    for run in runs:
+        for m in run["metrics"]:
+            if m not in metric_order:
+                metric_order.append(m)
+
+    payload = {"runs": runs, "metrics": metric_order, "xField": X_FIELD}
+    template = (HERE / "template.html").read_text()
+    html = template.replace(
+        "/*__DATA__*/null", json.dumps(payload, ensure_ascii=False)
+    )
+    Path(out_path).write_text(html)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--runs-dir", default="runs", help="directory of <run>.csv/.json files (default: runs)")
+    parser.add_argument("--out", default=None, help="output HTML path (default: <runs-dir>/compare.html)")
+    parser.add_argument("--no-open", action="store_true", help="do not open the report in a browser")
+    args = parser.parse_args()
+
+    runs = load_runs(args.runs_dir)
+    if not runs:
+        raise SystemExit(f"No runs found in {args.runs_dir!r} (looked for *.csv).")
+
+    out_path = args.out or os.path.join(args.runs_dir, "compare.html")
+    build_report(runs, out_path)
+
+    n_metrics = len({m for r in runs for m in r["metrics"]})
+    print(f"Loaded {len(runs)} run(s), {n_metrics} metric(s) -> {out_path}")
+    if not args.no_open:
+        webbrowser.open(Path(out_path).resolve().as_uri())
+
+
+if __name__ == "__main__":
+    main()
