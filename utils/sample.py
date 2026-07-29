@@ -2,6 +2,7 @@ import logging
 import torch
 from torch.utils.data import Dataset, DataLoader
 from .encode_decode import EncodeDecode
+from .train_test_split import train_test_split
 
 logger = logging.getLogger(__name__)
 
@@ -21,11 +22,46 @@ def batch_sample(data, context_len=256):
         yield x, y
 
 
+def get_train_test_dataloaders(data, test_size=0.1, context_len=256, batch_size=16):
+    """
+    Splits the data into training and testing sets, and returns DataLoaders for both.
+
+    Parameters:
+    - data: The data to be split (list or array-like).
+    - test_size: The proportion of the dataset to include in the test split (default is 0.1).
+    - context_len: The length of the context window for each sample (default is 256).
+    - batch_size: The number of samples per batch (default is 16).
+
+    Returns:
+    - train_dataloader: DataLoader for the training data.
+    - test_dataloader: DataLoader for the testing data.
+    """
+    train_data, test_data = train_test_split(data, test_size=test_size)
+
+    full_encoder_decoder = EncodeDecode(data)  # Create a single encoder/decoder for the entire dataset
+
+    train_dataset = SimpleTextDataset(train_data, context_len, full_encoder_decoder)
+    train_dataloader = EncodedTextDataloader(train_dataset, batch_size=batch_size, shuffle=True, drop_last=True)
+
+    test_dataset = SimpleTextDataset(test_data, context_len, full_encoder_decoder)
+    test_dataloader = EncodedTextDataloader(test_dataset, batch_size=batch_size, shuffle=False, drop_last=True)
+
+    return train_dataloader, test_dataloader
+
+
 class SimpleTextDataset(Dataset):
-    def __init__(self, data, context_len=256):
+    def __init__(self, data, context_len=256, encoder_decoder=None):
         self.data = data
         self.context_len = context_len
-        self.encoder_decoder = EncodeDecode(data)
+        if encoder_decoder is not None: 
+            # Allow passing a custom encoder_decoder instance
+            # This is used since the same encoder_decoder instance  
+            # should be used in the training loop for training and
+            # validation, so we want to avoid re-encoding the data
+            self.encoder_decoder = encoder_decoder
+        else:
+            self.encoder_decoder = EncodeDecode()
+
         # Encode the whole corpus once up front. Sliding windows overlap heavily,
         # so encoding per-item would re-encode each character ~context_len times
         # every epoch. Cache it as int16 (char-level vocab is tiny) and cast the

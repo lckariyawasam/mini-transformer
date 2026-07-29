@@ -3,12 +3,16 @@ import logging
 import torch
 from tqdm import tqdm
 
-from utils import *
+from utils import load_text_file
 from model import Transformer
-from utils.sample import EncodedTextDataloader, SimpleTextDataset
+from utils.sample import get_train_test_dataloaders
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
+
+
+# Set a fixed random seed for reproducibility
+torch.manual_seed(23)
 
 DATA_PATH = "data/tinyshakes.txt"
 
@@ -69,14 +73,14 @@ def _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300):
         print(f'Epoch [{epoch + 1}/{num_epochs}], Loss: {loss.item():.4f}')
 
 
-def training_loop(model, optimizer, criterion, dataloader, device, num_epochs=10):
-    model.train()
+def training_loop(model, optimizer, criterion, train_dataloader, test_dataloader, device, num_epochs=10):
     for epoch in range(num_epochs):
+        model.train()
         total_loss = 0
-        progress = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{num_epochs}")
+        progress = tqdm(train_dataloader, desc=f"Epoch {epoch + 1}/{num_epochs}")
         for x, y in progress:
             x, y = x.to(device), y.to(device)
-            optimizer.zero_grad()
+            optimizer.zero_grad(set_to_none=True)
             output = model(x)
             loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
             loss.backward()
@@ -89,8 +93,22 @@ def training_loop(model, optimizer, criterion, dataloader, device, num_epochs=10
             total_loss += loss.item()
             progress.set_postfix(loss=loss.item())
 
-        avg_loss = total_loss / len(dataloader)
+        avg_loss = total_loss / len(train_dataloader)
         logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}')
+
+
+        # Evaluate on the test set
+        model.eval()
+        with torch.no_grad():
+            total_test_loss = 0
+            for x, y in test_dataloader:
+                x, y = x.to(device), y.to(device)
+                output = model(x)
+                test_loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
+                total_test_loss += test_loss.item()
+
+            avg_test_loss = total_test_loss / len(test_dataloader)
+            logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Test Loss: {avg_test_loss:.4f}')
 
 
 if __name__ == "__main__":
@@ -100,29 +118,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # Load the text data
-    text_data = load_text_file(DATA_PATH)
+    data = load_text_file(DATA_PATH)
     logger.info("Loaded text data:")
-    logger.info(text_data[:100])  # Log the first 100 characters of the loaded text
+    logger.info(data[:100])  # Log the first 100 characters of the loaded text
 
     device = get_device()
     logger.info("Using device: %s", device)
-
-    # Initialize the encoder/decoder with the loaded text
-    encoder_decoder = EncodeDecode(text_data)
-
-    logger.info("Vocabulary size: %s", encoder_decoder.get_vocab_size())
-    logger.info("=" * 50)
-
-
-    x, y = next(batch_sample(text_data, context_len=256))
-    x = torch.tensor(encoder_decoder.encode(x)).unsqueeze(0)  # Add batch dimension
-    y = torch.tensor(encoder_decoder.encode(y)).unsqueeze(0)  # Add batch dimension
-    logger.info("Sampled input batch shape: %s", x.shape)
-    logger.info("Sampled target batch shape: %s", y.shape)
-
-    logger.debug("Sampled input batch: %s", x)
-    logger.debug("Sampled target batch: %s", y)
-
 
     model = Transformer(**CONFIG).to(device)
     param_groups = build_param_groups(model, weight_decay=0.1)
@@ -136,7 +137,16 @@ if __name__ == "__main__":
     batch_size = args.batch_size if args.batch_size is not None else config["batch_size"]
     logger.info("Using batch size: %s", batch_size)
 
-    train_dataset = SimpleTextDataset(text_data, context_len=config["context_len"])
-    train_dataloader = EncodedTextDataloader(train_dataset, batch_size=batch_size, shuffle=True, drop_last=True)
+    train_dataloader, test_dataloader = get_train_test_dataloaders(
+        data, test_size=0.1, context_len=config["context_len"], batch_size=batch_size
+    )
 
-    training_loop(model, optimizer, criterion, train_dataloader, device, num_epochs=20)
+    training_loop(
+        model,
+        optimizer,
+        criterion,
+        train_dataloader,
+        test_dataloader,
+        device,
+        num_epochs=20
+    )
