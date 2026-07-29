@@ -3,7 +3,7 @@ import logging
 import torch
 from tqdm import tqdm
 
-from utils import load_text_file
+from utils import load_text_file, CSVLogger
 from model import Transformer
 from utils.sample import get_train_test_dataloaders
 
@@ -23,7 +23,8 @@ CONFIG_SIMPLE = {
     "num_layers": 2,
     "dropout": 0,
     "context_len": 32,
-    "batch_size": 16
+    "batch_size": 16,
+    "num_epochs": 20
 }
 
 CONFIG = {
@@ -33,7 +34,8 @@ CONFIG = {
     "num_layers": 6,
     "dropout": 0.1,
     "context_len": 256,
-    "batch_size": 16
+    "batch_size": 16,
+    "num_epochs": 20
 }
 
 def get_device():
@@ -73,7 +75,7 @@ def _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300):
         print(f'Epoch [{epoch + 1}/{num_epochs}], Loss: {loss.item():.4f}')
 
 
-def training_loop(model, optimizer, criterion, train_dataloader, test_dataloader, device, num_epochs=10):
+def training_loop(model, optimizer, criterion, train_dataloader, test_dataloader, device, num_epochs=10, metrics_logger=None):
     for epoch in range(num_epochs):
         model.train()
         total_loss = 0
@@ -110,6 +112,13 @@ def training_loop(model, optimizer, criterion, train_dataloader, test_dataloader
             avg_test_loss = total_test_loss / len(test_dataloader)
             logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Test Loss: {avg_test_loss:.4f}')
 
+        if metrics_logger is not None:
+            metrics_logger.log(
+                epoch=epoch + 1,
+                train_loss=avg_loss,
+                val_loss=avg_test_loss,
+            )
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train the mini-transformer.")
@@ -141,6 +150,10 @@ if __name__ == "__main__":
         data, test_size=0.1, context_len=config["context_len"], batch_size=batch_size
     )
 
+    metrics_logger = CSVLogger(config={**config, "batch_size": batch_size, "device": str(device)})
+    logger.info("Logging metrics to: %s", metrics_logger.path)
+    logger.info("Logging config to: %s", metrics_logger.config_path)
+
     training_loop(
         model,
         optimizer,
@@ -148,5 +161,6 @@ if __name__ == "__main__":
         train_dataloader,
         test_dataloader,
         device,
-        num_epochs=20
+        num_epochs=config["num_epochs"],
+        metrics_logger=metrics_logger,
     )
