@@ -65,6 +65,8 @@ class Transformer(nn.Module):
         assert x.dim() == 2, "Input tensor must be of shape (batch_size, seq_len)"
         assert x.size(1) <= self.seq_len, "Input sequence length exceeds the maximum sequence length of the model"
 
+        self.train()  # Ensure the model is in training mode
+
         token_embeddings = self.token_embedding(x)
         x = token_embeddings + self.positional_embedding(self.position_ids[:x.size(1)])
         x = self.embedding_dropout(x)
@@ -75,6 +77,30 @@ class Transformer(nn.Module):
         output = self.lm_head(x)
 
         return output
+
+
+    def generate(self, x, max_new_tokens):
+        """
+        Generates new tokens based on the input sequence using greedy decoding.
+        This method returns a generator that yields one token at a time, allowing for streaming generation.
+        """
+        self.eval()  # Set the model to evaluation mode
+        generated = x.clone()
+
+        with torch.no_grad():  # Disable gradient computation for generation
+            for _ in range(max_new_tokens):
+                # Ensure the input sequence does not exceed the model's context length
+                if generated.size(1) > self.seq_len:
+                    generated = generated[:, -self.seq_len:]
+
+                logits = self.forward(generated)
+                next_token_logits = logits[:, -1, :]  # Get logits for the last token
+                next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)  # Greedy decoding
+                yield next_token  # Yield the next token for streaming
+                generated = torch.cat((generated, next_token), dim=1)  # Append the predicted token
+
+        # End the generator
+        return True
     
 
 

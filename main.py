@@ -126,3 +126,18 @@ if __name__ == "__main__":
         num_epochs=config["num_epochs"],
         metrics_logger=metrics_logger,
     )
+
+
+    ## Generate some text after training
+    starting_text = "ROMEO: "
+    starting_text_encoded = train_dataloader.dataset.encoder_decoder.encode(starting_text)
+    starting_text_tensor = torch.tensor([starting_text_encoded], device=device)
+    print("Starting text:", starting_text)
+    print("Encoded starting text:", starting_text_encoded)
+
+    ## Print the generated text
+    character_generator = model.generate(starting_text_tensor, max_new_tokens=500)
+    for character_token in character_generator:
+        character_token = character_token.item()
+        character = train_dataloader.dataset.encoder_decoder.decode([character_token])
+        print(character, end="", flush=True)
