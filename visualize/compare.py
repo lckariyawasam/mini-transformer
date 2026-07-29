@@ -15,6 +15,7 @@ import glob
 import json
 import os
 import webbrowser
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -71,7 +72,8 @@ def load_runs(runs_dir):
     return runs
 
 
-def build_report(runs, out_path):
+def render_report(runs):
+    """Return the self-contained HTML report as a string."""
     # Metric panels in first-seen order across all runs.
     metric_order = []
     for run in runs:
@@ -81,10 +83,9 @@ def build_report(runs, out_path):
 
     payload = {"runs": runs, "metrics": metric_order, "xField": X_FIELD}
     template = (HERE / "template.html").read_text()
-    html = template.replace(
+    return template.replace(
         "/*__DATA__*/null", json.dumps(payload, ensure_ascii=False)
     )
-    Path(out_path).write_text(html)
 
 
 def main():
@@ -98,13 +99,23 @@ def main():
     if not runs:
         raise SystemExit(f"No runs found in {args.runs_dir!r} (looked for *.csv).")
 
-    out_path = args.out or os.path.join(args.runs_dir, "compare.html")
-    build_report(runs, out_path)
+    # Always save a copy into runs/reports; also write --out if it points elsewhere.
+    reports_dir = os.path.join(args.runs_dir, "reports")
+    os.makedirs(reports_dir, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    runs_copy = os.path.join(reports_dir, f"report-{stamp}.html")
+    out_paths = [runs_copy]
+    if args.out and os.path.abspath(args.out) != os.path.abspath(runs_copy):
+        out_paths.insert(0, args.out)
+
+    html = render_report(runs)
+    for p in out_paths:
+        Path(p).write_text(html)
 
     n_metrics = len({m for r in runs for m in r["metrics"]})
-    print(f"Loaded {len(runs)} run(s), {n_metrics} metric(s) -> {out_path}")
+    print(f"Loaded {len(runs)} run(s), {n_metrics} metric(s) -> {', '.join(out_paths)}")
     if not args.no_open:
-        webbrowser.open(Path(out_path).resolve().as_uri())
+        webbrowser.open(Path(out_paths[0]).resolve().as_uri())
 
 
 if __name__ == "__main__":
