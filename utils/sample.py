@@ -50,6 +50,10 @@ def get_train_test_dataloaders(data, test_size=0.1, context_len=256, batch_size=
 
 
 class SimpleTextDataset(Dataset):
+    """
+    A simple dataset for character-level text data. It encodes the text into integer indices using an encoder/decoder.
+    Each sample consists of a context window of characters and the corresponding target characters (next character in the sequence).
+    """
     def __init__(self, data, context_len=256, encoder_decoder=None):
         self.data = data
         self.context_len = context_len
@@ -60,7 +64,7 @@ class SimpleTextDataset(Dataset):
             # validation, so we want to avoid re-encoding the data
             self.encoder_decoder = encoder_decoder
         else:
-            self.encoder_decoder = EncodeDecode()
+            self.encoder_decoder = EncodeDecode(data)
 
         # Encode the whole corpus once up front. Sliding windows overlap heavily,
         # so encoding per-item would re-encode each character ~context_len times
