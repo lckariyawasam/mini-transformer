@@ -79,6 +79,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train the mini-transformer.")
     parser.add_argument("--batch-size", type=int, default=None,
                         help="Override the batch size from the config.")
+    parser.add_argument("--num-epochs", type=int, default=None,
+                        help="Override the number of epochs from the config.")
     args = parser.parse_args()
 
     # Load the text data
@@ -101,17 +103,20 @@ if __name__ == "__main__":
     batch_size = args.batch_size if args.batch_size is not None else config["batch_size"]
     logger.info("Using batch size: %s", batch_size)
 
+    num_epochs = args.num_epochs if args.num_epochs is not None else config["num_epochs"]
+    logger.info("Using number of epochs: %s", num_epochs)
+
     train_dataloader, test_dataloader = get_train_test_dataloaders(
         data, test_size=0.1, context_len=config["context_len"], batch_size=batch_size
     )
 
     warm_up_steps = 100
-    total_steps = config["num_epochs"] * len(train_dataloader)
+    total_steps = num_epochs * len(train_dataloader)
     lr_scheduler = get_lr_scheduler(
         optimizer, warm_up_steps=warm_up_steps, total_steps=total_steps, eta_min=1e-8
     )
 
-    metrics_logger = CSVLogger(config={**config, "batch_size": batch_size, "device": str(device)})
+    metrics_logger = CSVLogger(config={**config, "batch_size": batch_size, "num_epochs": num_epochs, "device": str(device)})
     logger.info("Logging metrics to: %s", metrics_logger.path)
     logger.info("Logging config to: %s", metrics_logger.config_path)
 
@@ -123,7 +128,7 @@ if __name__ == "__main__":
         train_dataloader,
         test_dataloader,
         device,
-        num_epochs=config["num_epochs"],
+        num_epochs=num_epochs,
         metrics_logger=metrics_logger,
     )
 
