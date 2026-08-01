@@ -65,7 +65,8 @@ class Transformer(nn.Module):
         assert x.dim() == 2, "Input tensor must be of shape (batch_size, seq_len)"
         assert x.size(1) <= self.seq_len, "Input sequence length exceeds the maximum sequence length of the model"
 
-        self.train()  # Ensure the model is in training mode
+        # NOTE: train/eval mode is the caller's responsibility (see training_loop and generate).
+        # Forcing it here would re-enable dropout during evaluation and generation.
 
         token_embeddings = self.token_embedding(x)
         x = token_embeddings + self.positional_embedding(self.position_ids[:x.size(1)])
@@ -85,30 +86,35 @@ class Transformer(nn.Module):
         This method returns a generator that yields one token at a time,
         allowing for streaming generation.
         """
-        self.eval()  # Set the model to evaluation mode
+        was_training = self.training  # Remember the mode so it can be restored afterwards
+        self.eval()  # Set the model to evaluation mode, disabling dropout
         generated = x.clone()
 
-        with torch.no_grad():  # Disable gradient computation for generation
-            for _ in range(max_new_tokens):
-                # Ensure the input sequence does not exceed the model's context length
-                if generated.size(1) > self.seq_len:
-                    generated = generated[:, -self.seq_len:]
+        try:
+            with torch.no_grad():  # Disable gradient computation for generation
+                for _ in range(max_new_tokens):
+                    # Ensure the input sequence does not exceed the model's context length
+                    if generated.size(1) > self.seq_len:
+                        generated = generated[:, -self.seq_len:]
 
-                logits = self.forward(generated)
-                next_token_logits = logits[:, -1, :]  # Get logits for the last token
+                    logits = self.forward(generated)
+                    next_token_logits = logits[:, -1, :]  # Get logits for the last token
 
-                # Negative temperature are taken as 0.0
-                if temperature <= 0:
-                    # Greedy decoding: select the token with the highest probability
-                    next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)
-                else:
-                    next_token_logits = next_token_logits / temperature
-                    # Sample the next token probabilistically from the logits
-                    next_token_probs = torch.softmax(next_token_logits, dim=-1)
-                    next_token = torch.multinomial(next_token_probs, num_samples=1)
-                
-                yield next_token  # Yield the next token for streaming
-                generated = torch.cat((generated, next_token), dim=1)  # Append the predicted token
+                    # Negative temperature are taken as 0.0
+                    if temperature <= 0:
+                        # Greedy decoding: select the token with the highest probability
+                        next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)
+                    else:
+                        next_token_logits = next_token_logits / temperature
+                        # Sample the next token probabilistically from the logits
+                        next_token_probs = torch.softmax(next_token_logits, dim=-1)
+                        next_token = torch.multinomial(next_token_probs, num_samples=1)
+
+                    yield next_token  # Yield the next token for streaming
+                    generated = torch.cat((generated, next_token), dim=1)  # Append the predicted token
+        finally:
+            # Restore the previous mode, even if the caller stops consuming the generator early
+            self.train(was_training)
 
         # End the generator
         return True
