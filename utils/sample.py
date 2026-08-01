@@ -1,8 +1,8 @@
 import logging
 import torch
 from torch.utils.data import Dataset, DataLoader
-from .encode_decode import EncodeDecode
 from .train_test_split import train_test_split
+from .tokenizer import build_tokenizer
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +22,24 @@ def batch_sample(data, context_len=256):
         yield x, y
 
 
-def get_train_test_dataloaders(data, test_size=0.1, context_len=256, batch_size=16):
+def get_train_test_dataloaders(data, config=None, tokenizer=None, dataset_name="dataset",
+                               test_size=0.1, context_len=256, batch_size=16):
     """
     Splits the data into training and testing sets, and returns DataLoaders for both.
 
+    The tokenizer is built here rather than by the caller because it has to be
+    fit on the training split only -- merges learned from held-out text would
+    leak test-set statistics into the model's input representation. Both splits
+    are then encoded with that same tokenizer so their ids mean the same thing.
+
     Parameters:
     - data: The data to be split (list or array-like).
+    - config: The run config, used to build the tokenizer. Required unless a
+      tokenizer is passed directly.
+    - tokenizer: An already-built tokenizer to use instead of fitting one. Note
+      that a tokenizer built elsewhere from the full corpus reintroduces the
+      leak described above.
+    - dataset_name: Used to name the saved tokenizer, as '<dataset_name>-<vocab_size>.json'.
     - test_size: The proportion of the dataset to include in the test split (default is 0.1).
     - context_len: The length of the context window for each sample (default is 256).
     - batch_size: The number of samples per batch (default is 16).
@@ -35,49 +47,51 @@ def get_train_test_dataloaders(data, test_size=0.1, context_len=256, batch_size=
     Returns:
     - train_dataloader: DataLoader for the training data.
     - test_dataloader: DataLoader for the testing data.
+    - tokenizer: The tokenizer both splits were encoded with.
     """
     train_data, test_data = train_test_split(data, test_size=test_size)
 
-    full_encoder_decoder = EncodeDecode(data)  # Create a single encoder/decoder for the entire dataset
+    if tokenizer is None:
+        if config is None:
+            raise ValueError("Either a config (to build a tokenizer) or a tokenizer must be provided.")
+        tokenizer = build_tokenizer(config, train_data, dataset_name=dataset_name)
 
-    train_dataset = SimpleTextDataset(train_data, context_len, full_encoder_decoder)
+    train_dataset = SimpleTextDataset(train_data, tokenizer, context_len)
     train_dataloader = EncodedTextDataloader(train_dataset, batch_size=batch_size, shuffle=True, drop_last=True)
 
-    test_dataset = SimpleTextDataset(test_data, context_len, full_encoder_decoder)
+    test_dataset = SimpleTextDataset(test_data, tokenizer, context_len)
     test_dataloader = EncodedTextDataloader(test_dataset, batch_size=batch_size, shuffle=False, drop_last=True)
 
-    return train_dataloader, test_dataloader
+    return train_dataloader, test_dataloader, tokenizer
 
 
 class SimpleTextDataset(Dataset):
     """
-    A simple dataset for character-level text data. It encodes the text into integer indices using an encoder/decoder.
-    Each sample consists of a context window of characters and the corresponding target characters (next character in the sequence).
+    A simple dataset for text data. It encodes the text into integer token ids using a tokenizer.
+    Each sample consists of a context window of tokens and the corresponding target tokens (next token in the sequence).
     """
-    def __init__(self, data, context_len=256, encoder_decoder=None):
+    def __init__(self, data, tokenizer, context_len=256):
+        # The tokenizer is required rather than built here: the same instance has
+        # to be shared by the training and validation datasets so their ids mean
+        # the same thing, and so the corpus is only encoded once.
         self.data = data
         self.context_len = context_len
-        if encoder_decoder is not None: 
-            # Allow passing a custom encoder_decoder instance
-            # This is used since the same encoder_decoder instance  
-            # should be used in the training loop for training and
-            # validation, so we want to avoid re-encoding the data
-            self.encoder_decoder = encoder_decoder
-        else:
-            self.encoder_decoder = EncodeDecode(data)
+        self.tokenizer = tokenizer
 
         # Encode the whole corpus once up front. Sliding windows overlap heavily,
         # so encoding per-item would re-encode each character ~context_len times
-        # every epoch. Cache it as int16 (char-level vocab is tiny) and cast the
-        # sliced view to long on demand in __getitem__.
-        self.encoded = torch.tensor(self.encoder_decoder.encode(data), dtype=torch.int16)
+        # every epoch. int32 holds any vocab we are likely to train; the sliced
+        # view is cast to long on demand in __getitem__.
+        self.encoded = torch.tensor(self.tokenizer.encode(data), dtype=torch.int32)
 
     def __len__(self):
         # nanoGPT-style: an "epoch" is a fixed number of random-offset draws
-        # rather than every character offset. Size it to ~one corpus-worth of
+        # rather than every token offset. Size it to ~one corpus-worth of
         # tokens (each window covers context_len tokens), so we sample about as
         # much data per epoch as the corpus holds -- just randomly, not strided.
-        return len(self.data) // self.context_len
+        # Measured in *tokens*, not characters: with BPE the encoded sequence is
+        # several times shorter than the raw text.
+        return len(self.encoded) // self.context_len
 
     def __getitem__(self, idx):
         # idx is ignored: draw a random start offset into the corpus so each
@@ -102,7 +116,9 @@ if __name__ == "__main__":
     batch_size = 8
 
     # Example usage of SimpleTextDataset and EncodedTextDataloader
-    dataset = SimpleTextDataset(sample_data, context_len=128)
+    from .bpe import BPETokenizer
+    demo_tokenizer = BPETokenizer().train(sample_data, vocab_size=300, log_every=0)
+    dataset = SimpleTextDataset(sample_data, demo_tokenizer, context_len=32)
     dataloader = EncodedTextDataloader(dataset, batch_size=16, shuffle=False, drop_last=False)
 
     

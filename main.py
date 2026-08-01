@@ -1,8 +1,10 @@
 import argparse
 import logging
+import os
+
 import torch
 
-from utils import load_config, load_text_file, CSVLogger
+from utils import load_config, load_text_file, CSVLogger, StreamingDecoder
 from model import Transformer
 from utils.sample import get_train_test_dataloaders
 from trainer import get_lr_scheduler, training_loop
@@ -74,13 +76,6 @@ if __name__ == "__main__":
     device = get_device()
     logger.info("Using device: %s", device)
 
-    model = Transformer(**config).to(device)
-    param_groups = build_param_groups(model, weight_decay=0.1)
-    optimizer = torch.optim.AdamW(param_groups, lr=0.001, betas=(0.9, 0.95))
-    criterion = torch.nn.CrossEntropyLoss()
-
-    # _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300)
-
     batch_size = args.batch_size if args.batch_size is not None else config["batch_size"]
     logger.info("Using batch size: %s", batch_size)
 
@@ -90,9 +85,26 @@ if __name__ == "__main__":
     temperature = config.get("temperature", 1.0)
     logger.info("Using sampling temperature: %s", temperature)
 
-    train_dataloader, test_dataloader = get_train_test_dataloaders(
-        data, test_size=0.1, context_len=config["context_len"], batch_size=batch_size
+    # The dataloaders own the tokenizer: it has to be fit after the train/test
+    # split so its merges never see held-out text.
+    dataset_name = os.path.splitext(os.path.basename(DATA_PATH))[0]
+    train_dataloader, test_dataloader, tokenizer = get_train_test_dataloaders(
+        data, config, dataset_name=dataset_name, test_size=0.1,
+        context_len=config["context_len"], batch_size=batch_size,
     )
+
+    # The tokenizer is the source of truth for vocab_size -- BPE training can
+    # stop early and end up below the requested size, and the embedding table
+    # has to match whatever it actually produced.
+    config["vocab_size"] = tokenizer.get_vocab_size()
+    logger.info("Using vocab size: %s", config["vocab_size"])
+
+    model = Transformer(**config).to(device)
+    param_groups = build_param_groups(model, weight_decay=0.1)
+    optimizer = torch.optim.AdamW(param_groups, lr=0.001, betas=(0.9, 0.95))
+    criterion = torch.nn.CrossEntropyLoss()
+
+    # _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300)
 
     warm_up_steps = 100
     total_steps = num_epochs * len(train_dataloader)
@@ -119,14 +131,16 @@ if __name__ == "__main__":
 
     ## Generate some text after training
     starting_text = "ROMEO: "
-    starting_text_encoded = train_dataloader.dataset.encoder_decoder.encode(starting_text)
+    starting_text_encoded = tokenizer.encode(starting_text)
     starting_text_tensor = torch.tensor([starting_text_encoded], device=device)
     print("Starting text:", starting_text)
     print("Encoded starting text:", starting_text_encoded)
 
-    ## Print the generated text
-    character_generator = model.generate(starting_text_tensor, max_new_tokens=500, temperature=temperature)
-    for character_token in character_generator:
-        character_token = character_token.item()
-        character = train_dataloader.dataset.encoder_decoder.decode([character_token])
-        print(character, end="", flush=True)
+    ## Print the generated text. Tokens are decoded through a streaming decoder
+    ## rather than one at a time: a BPE token is an arbitrary byte string that
+    ## can end part-way through a multi-byte character.
+    streaming_decoder = StreamingDecoder(tokenizer)
+    token_generator = model.generate(starting_text_tensor, max_new_tokens=500, temperature=temperature)
+    for token in token_generator:
+        print(streaming_decoder.feed(token.item()), end="", flush=True)
+    print(streaming_decoder.flush(), flush=True)

@@ -1,3 +1,4 @@
+import copy
 import logging
 
 import yaml
@@ -7,7 +8,9 @@ logger = logging.getLogger(__name__)
 
 # Fallback used when the requested config file is missing or unreadable.
 CONFIG_SIMPLE = {
-    "vocab_size": 65,
+    # Overwritten from the tokenizer at startup; kept here so the fallback stays
+    # a complete, usable model config on its own.
+    "vocab_size": 1024,
     "dims": 64,
     "num_heads": 4,
     "num_layers": 2,
@@ -16,6 +19,11 @@ CONFIG_SIMPLE = {
     "batch_size": 16,
     "num_epochs": 20,
     "temperature": 1.0,
+    "tokenizer": {
+        "vocab_size": 1024,
+        "output_dir": "data/tokenizers",
+        # No "path": train from scratch by default.
+    },
 }
 
 
@@ -29,7 +37,9 @@ def load_config(path, fallback=None):
             raise ValueError(f"Expected a mapping, got {type(config).__name__}")
     except (OSError, ValueError, yaml.YAMLError) as error:
         logger.warning("Could not load config from %s (%s); using the simple config.", path, error)
-        return dict(fallback)
+        # Deep copy: the fallback holds a nested "tokenizer" dict, and a shallow
+        # copy would let the caller mutate the module-level default in place.
+        return copy.deepcopy(fallback)
 
     logger.info("Loaded config from %s", path)
     return config
