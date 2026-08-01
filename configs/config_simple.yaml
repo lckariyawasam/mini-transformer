@@ -1,5 +1,6 @@
 # Small config for quick runs / debugging
 # vocab_size is derived from the tokenizer at startup; see tokenizer.vocab_size below.
+data_path: data/tinyshakes.txt
 dims: 64
 num_heads: 4
 num_layers: 2

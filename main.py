@@ -16,7 +16,6 @@ logger = logging.getLogger(__name__)
 # Set a fixed random seed for reproducibility
 torch.manual_seed(23)
 
-DATA_PATH = "data/tinyshakes.txt"
 DEFAULT_CONFIG_PATH = "configs/config.yaml"
 
 def get_device():
@@ -64,12 +63,16 @@ if __name__ == "__main__":
                         help="Override the batch size from the config.")
     parser.add_argument("--num-epochs", type=int, default=None,
                         help="Override the number of epochs from the config.")
+    parser.add_argument("--data-path", type=str, default=None,
+                        help="Override the training corpus path from the config.")
     args = parser.parse_args()
 
     config = load_config(args.config)
 
     # Load the text data
-    data = load_text_file(DATA_PATH)
+    data_path = args.data_path if args.data_path is not None else config["data_path"]
+    logger.info("Using data path: %s", data_path)
+    data = load_text_file(data_path)
     logger.info("Loaded text data:")
     logger.info(data[:100])  # Log the first 100 characters of the loaded text
 
@@ -87,7 +90,7 @@ if __name__ == "__main__":
 
     # The dataloaders own the tokenizer: it has to be fit after the train/test
     # split so its merges never see held-out text.
-    dataset_name = os.path.splitext(os.path.basename(DATA_PATH))[0]
+    dataset_name = os.path.splitext(os.path.basename(data_path))[0]
     train_dataloader, test_dataloader, tokenizer = get_train_test_dataloaders(
         data, config, dataset_name=dataset_name, test_size=0.1,
         context_len=config["context_len"], batch_size=batch_size,

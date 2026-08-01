@@ -11,6 +11,8 @@ CONFIG_SIMPLE = {
     # Overwritten from the tokenizer at startup; kept here so the fallback stays
     # a complete, usable model config on its own.
     "vocab_size": 1024,
+    # The small corpus, to match the rest of this config being sized for quick runs.
+    "data_path": "data/tinyshakes.txt",
     "dims": 64,
     "num_heads": 4,
     "num_layers": 2,
