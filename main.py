@@ -130,7 +130,10 @@ if __name__ == "__main__":
 
 
     ## Generate some text after training
-    starting_text = "ROMEO: "
+    # No trailing space: BPE attaches a leading space to the following word, so
+    # " " on its own is a token the model almost never sees mid-text (0.3% of
+    # the corpus) and conditioning on it derails the first few generated tokens.
+    starting_text = "ROMEO:\n"
     starting_text_encoded = tokenizer.encode(starting_text)
     starting_text_tensor = torch.tensor([starting_text_encoded], device=device)
     print("Starting text:", starting_text)
