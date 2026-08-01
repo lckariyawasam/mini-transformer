@@ -80,7 +80,7 @@ class Transformer(nn.Module):
         return output
 
 
-    def generate(self, x, max_new_tokens, temperature=1.0):
+    def generate(self, x, max_new_tokens, temperature=1.0, topk=None):
         """
         Generates new tokens based on the input sequence.
         This method returns a generator that yields one token at a time,
@@ -106,9 +106,20 @@ class Transformer(nn.Module):
                         next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)
                     else:
                         next_token_logits = next_token_logits / temperature
-                        # Sample the next token probabilistically from the logits
-                        next_token_probs = torch.softmax(next_token_logits, dim=-1)
-                        next_token = torch.multinomial(next_token_probs, num_samples=1)
+
+                        if topk is not None:
+                            # Restrict sampling to the k highest-scoring tokens. Filtering the
+                            # logits first means the softmax renormalises over just those k.
+                            k = min(topk, next_token_logits.size(-1))
+                            topk_logits, topk_indices = torch.topk(next_token_logits, k)
+                            topk_probs = torch.softmax(topk_logits, dim=-1)
+                            # multinomial indexes into the top-k subset, so map back to vocab ids
+                            sampled = torch.multinomial(topk_probs, num_samples=1)
+                            next_token = topk_indices.gather(-1, sampled)
+                        else:
+                            # Sample the next token probabilistically from the logits
+                            next_token_probs = torch.softmax(next_token_logits, dim=-1)
+                            next_token = torch.multinomial(next_token_probs, num_samples=1)
 
                     yield next_token  # Yield the next token for streaming
                     generated = torch.cat((generated, next_token), dim=1)  # Append the predicted token
