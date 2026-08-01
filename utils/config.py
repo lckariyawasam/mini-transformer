@@ -15,6 +15,7 @@ CONFIG_SIMPLE = {
     "context_len": 32,
     "batch_size": 16,
     "num_epochs": 20,
+    "temperature": 1.0,
 }
 
 

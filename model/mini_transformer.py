@@ -79,10 +79,11 @@ class Transformer(nn.Module):
         return output
 
 
-    def generate(self, x, max_new_tokens):
+    def generate(self, x, max_new_tokens, temperature=1.0):
         """
-        Generates new tokens based on the input sequence using greedy decoding.
-        This method returns a generator that yields one token at a time, allowing for streaming generation.
+        Generates new tokens based on the input sequence.
+        This method returns a generator that yields one token at a time,
+        allowing for streaming generation.
         """
         self.eval()  # Set the model to evaluation mode
         generated = x.clone()
@@ -95,7 +96,17 @@ class Transformer(nn.Module):
 
                 logits = self.forward(generated)
                 next_token_logits = logits[:, -1, :]  # Get logits for the last token
-                next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)  # Greedy decoding
+
+                # Negative temperature are taken as 0.0
+                if temperature <= 0:
+                    # Greedy decoding: select the token with the highest probability
+                    next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)
+                else:
+                    next_token_logits = next_token_logits / temperature
+                    # Sample the next token probabilistically from the logits
+                    next_token_probs = torch.softmax(next_token_logits, dim=-1)
+                    next_token = torch.multinomial(next_token_probs, num_samples=1)
+                
                 yield next_token  # Yield the next token for streaming
                 generated = torch.cat((generated, next_token), dim=1)  # Append the predicted token
 

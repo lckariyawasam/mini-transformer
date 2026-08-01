@@ -87,6 +87,9 @@ if __name__ == "__main__":
     num_epochs = args.num_epochs if args.num_epochs is not None else config["num_epochs"]
     logger.info("Using number of epochs: %s", num_epochs)
 
+    temperature = config.get("temperature", 1.0)
+    logger.info("Using sampling temperature: %s", temperature)
+
     train_dataloader, test_dataloader = get_train_test_dataloaders(
         data, test_size=0.1, context_len=config["context_len"], batch_size=batch_size
     )
@@ -122,7 +125,7 @@ if __name__ == "__main__":
     print("Encoded starting text:", starting_text_encoded)
 
     ## Print the generated text
-    character_generator = model.generate(starting_text_tensor, max_new_tokens=500)
+    character_generator = model.generate(starting_text_tensor, max_new_tokens=500, temperature=temperature)
     for character_token in character_generator:
         character_token = character_token.item()
         character = train_dataloader.dataset.encoder_decoder.decode([character_token])
