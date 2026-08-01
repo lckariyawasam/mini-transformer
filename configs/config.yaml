@@ -1,0 +1,9 @@
+# Full-size training config
+vocab_size: 65
+dims: 384
+num_heads: 6
+num_layers: 6
+dropout: 0.1
+context_len: 256
+batch_size: 16
+num_epochs: 20

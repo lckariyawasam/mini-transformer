@@ -2,7 +2,7 @@ import argparse
 import logging
 import torch
 
-from utils import load_text_file, CSVLogger
+from utils import load_config, load_text_file, CSVLogger
 from model import Transformer
 from utils.sample import get_train_test_dataloaders
 from trainer import get_lr_scheduler, training_loop
@@ -15,28 +15,7 @@ logger = logging.getLogger(__name__)
 torch.manual_seed(23)
 
 DATA_PATH = "data/tinyshakes.txt"
-
-CONFIG_SIMPLE = {
-    "vocab_size": 65,
-    "dims": 64,
-    "num_heads": 4,
-    "num_layers": 2,
-    "dropout": 0,
-    "context_len": 32,
-    "batch_size": 16,
-    "num_epochs": 20
-}
-
-CONFIG = {
-    "vocab_size": 65,
-    "dims": 384,
-    "num_heads": 6,
-    "num_layers": 6,
-    "dropout": 0.1,
-    "context_len": 256,
-    "batch_size": 16,
-    "num_epochs": 20
-}
+DEFAULT_CONFIG_PATH = "configs/config.yaml"
 
 def get_device():
     if torch.cuda.is_available():
@@ -77,11 +56,15 @@ def _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train the mini-transformer.")
+    parser.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH,
+                        help="Path to the YAML config file.")
     parser.add_argument("--batch-size", type=int, default=None,
                         help="Override the batch size from the config.")
     parser.add_argument("--num-epochs", type=int, default=None,
                         help="Override the number of epochs from the config.")
     args = parser.parse_args()
+
+    config = load_config(args.config)
 
     # Load the text data
     data = load_text_file(DATA_PATH)
@@ -91,14 +74,12 @@ if __name__ == "__main__":
     device = get_device()
     logger.info("Using device: %s", device)
 
-    model = Transformer(**CONFIG).to(device)
+    model = Transformer(**config).to(device)
     param_groups = build_param_groups(model, weight_decay=0.1)
     optimizer = torch.optim.AdamW(param_groups, lr=0.001, betas=(0.9, 0.95))
     criterion = torch.nn.CrossEntropyLoss()
 
     # _overfit_batch(model, optimizer, criterion, x, y, device, num_epochs=300)
-
-    config = CONFIG
 
     batch_size = args.batch_size if args.batch_size is not None else config["batch_size"]
     logger.info("Using batch size: %s", batch_size)
