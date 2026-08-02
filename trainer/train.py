@@ -37,13 +37,18 @@ def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, t
         model.eval()
         with torch.no_grad():
             total_test_loss = 0
+            total_test_samples = 0
             for x, y in test_dataloader:
                 x, y = x.to(device), y.to(device)
                 output = model(x)
                 test_loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
-                total_test_loss += test_loss.item()
+                # Weight by batch size: the strided validation set does not drop
+                # its last (partial) batch, so a plain mean over batches would
+                # over-weight the tail.
+                total_test_loss += test_loss.item() * x.size(0)
+                total_test_samples += x.size(0)
 
-            avg_test_loss = total_test_loss / len(test_dataloader)
+            avg_test_loss = total_test_loss / total_test_samples
             test_ppl = perplexity(avg_test_loss)
             logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Test Loss: {avg_test_loss:.4f}, Perplexity: {test_ppl:.2f}')
 

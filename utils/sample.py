@@ -44,9 +44,15 @@ def get_train_test_dataloaders(data, config=None, tokenizer=None, dataset_name="
     - context_len: The length of the context window for each sample (default is 256).
     - batch_size: The number of samples per batch (default is 16).
 
+    The two loaders sample differently on purpose: training draws windows at
+    random offsets (fresh every epoch), while validation walks a fixed,
+    non-overlapping tiling so the loss is measured over the same tokens every
+    time and is comparable across epochs and runs.
+
     Returns:
-    - train_dataloader: DataLoader for the training data.
-    - test_dataloader: DataLoader for the testing data.
+    - train_dataloader: DataLoader for the training data, random-offset windows.
+    - test_dataloader: DataLoader for the testing data, deterministic
+      non-overlapping windows in corpus order.
     - tokenizer: The tokenizer both splits were encoded with.
     """
     train_data, test_data = train_test_split(data, test_size=test_size)
@@ -59,8 +65,15 @@ def get_train_test_dataloaders(data, config=None, tokenizer=None, dataset_name="
     train_dataset = SimpleTextDataset(train_data, tokenizer, context_len)
     train_dataloader = EncodedTextDataloader(train_dataset, batch_size=batch_size, shuffle=True, drop_last=True)
 
-    test_dataset = SimpleTextDataset(test_data, tokenizer, context_len)
-    test_dataloader = EncodedTextDataloader(test_dataset, batch_size=batch_size, shuffle=False, drop_last=True)
+    # Validation walks the split with a stride equal to the context length: a
+    # fixed, non-overlapping tiling. The final partial window is dropped (a
+    # window needs context_len + 1 tokens), so up to context_len - 1 tail
+    # tokens go unscored -- what matters is that the set is identical at every
+    # eval for the losses to be comparable. drop_last=False keeps the last
+    # partial *batch*, so the window set does not depend on batch_size; the
+    # training loop weights each batch by its size to compensate.
+    test_dataset = SimpleTextDataset(test_data, tokenizer, context_len, stride=context_len)
+    test_dataloader = EncodedTextDataloader(test_dataset, batch_size=batch_size, shuffle=False, drop_last=False)
 
     return train_dataloader, test_dataloader, tokenizer
 
@@ -70,12 +83,18 @@ class SimpleTextDataset(Dataset):
     A simple dataset for text data. It encodes the text into integer token ids using a tokenizer.
     Each sample consists of a context window of tokens and the corresponding target tokens (next token in the sequence).
     """
-    def __init__(self, data, tokenizer, context_len=256):
+    def __init__(self, data, tokenizer, context_len=256, stride=None):
         # The tokenizer is required rather than built here: the same instance has
         # to be shared by the training and validation datasets so their ids mean
         # the same thing, and so the corpus is only encoded once.
-        self.data = data
+        #
+        # stride=None keeps the random-offset behaviour (what training wants).
+        # Setting a stride instead walks the corpus deterministically, window i
+        # starting at i * stride -- with stride == context_len that is an exact
+        # non-overlapping tiling, so validation loss is computed over the same
+        # fixed set of tokens every epoch and is comparable run to run.
         self.context_len = context_len
+        self.stride = stride
         self.tokenizer = tokenizer
 
         # Encode the whole corpus once up front. Sliding windows overlap heavily,
@@ -85,18 +104,26 @@ class SimpleTextDataset(Dataset):
         self.encoded = torch.tensor(self.tokenizer.encode(data), dtype=torch.int32)
 
     def __len__(self):
-        # nanoGPT-style: an "epoch" is a fixed number of random-offset draws
-        # rather than every token offset. Size it to ~one corpus-worth of
-        # tokens (each window covers context_len tokens), so we sample about as
-        # much data per epoch as the corpus holds -- just randomly, not strided.
-        # Measured in *tokens*, not characters: with BPE the encoded sequence is
-        # several times shorter than the raw text.
-        return len(self.encoded) // self.context_len
+        if self.stride is None:
+            # nanoGPT-style: an "epoch" is a fixed number of random-offset draws
+            # rather than every token offset. Size it to ~one corpus-worth of
+            # tokens (each window covers context_len tokens), so we sample about
+            # as much data per epoch as the corpus holds -- just randomly, not
+            # strided. Measured in *tokens*, not characters: with BPE the encoded
+            # sequence is several times shorter than the raw text.
+            return len(self.encoded) // self.context_len
+        # Strided: count only the windows that have a full context *and* a
+        # target token one position past the end (y is x shifted by one).
+        last_start = len(self.encoded) - self.context_len - 1
+        return max(0, last_start // self.stride + 1)
 
     def __getitem__(self, idx):
-        # idx is ignored: draw a random start offset into the corpus so each
-        # window is independent and batches are decorrelated (no shuffle needed).
-        i = torch.randint(0, len(self.encoded) - self.context_len, (1,)).item()
+        if self.stride is None:
+            # idx is ignored: draw a random start offset into the corpus so each
+            # window is independent and batches are decorrelated (no shuffle needed).
+            i = torch.randint(0, len(self.encoded) - self.context_len, (1,)).item()
+        else:
+            i = idx * self.stride
         x = self.encoded[i:i + self.context_len].long()
         y = self.encoded[i + 1:i + self.context_len + 1].long()
         return x, y
