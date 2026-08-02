@@ -4,7 +4,7 @@ import os
 
 import torch
 
-from utils import load_config, load_text_file, CSVLogger, StreamingDecoder
+from utils import load_config, load_text_file, save_checkpoint, CSVLogger, StreamingDecoder
 from model import Transformer
 from utils.sample import get_train_test_dataloaders
 from trainer import get_lr_scheduler, training_loop
@@ -65,6 +65,8 @@ if __name__ == "__main__":
                         help="Override the number of epochs from the config.")
     parser.add_argument("--data-path", type=str, default=None,
                         help="Override the training corpus path from the config.")
+    parser.add_argument("--save-checkpoint", action="store_true",
+                        help="Save a checkpoint to runs/checkpoint after training.")
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -130,6 +132,18 @@ if __name__ == "__main__":
         num_epochs=num_epochs,
         metrics_logger=metrics_logger,
     )
+
+    if args.save_checkpoint:
+        # Named after the run so the checkpoint sits next to that run's metrics
+        # CSV and config JSON.
+        save_checkpoint(
+            model,
+            optimizer=optimizer,
+            lr_scheduler=lr_scheduler,
+            config={**config, "batch_size": batch_size, "num_epochs": num_epochs},
+            epoch=num_epochs,
+            run_name=metrics_logger.run_name,
+        )
 
 
     ## Generate some text after training

@@ -7,6 +7,8 @@ from .perplexity import perplexity
 from .config import load_config, CONFIG_SIMPLE
 from .bpe import BPETokenizer, StreamingDecoder
 from .tokenizer import build_tokenizer
+from .checkpoint import save_checkpoint, load_checkpoint, DEFAULT_CHECKPOINT_DIR
 
 __all__ = ["CharacterEncoder", "load_text_file", "train_test_split", "batch_sample", "CSVLogger", "perplexity",
-           "load_config", "CONFIG_SIMPLE", "BPETokenizer", "StreamingDecoder", "build_tokenizer"]
+           "load_config", "CONFIG_SIMPLE", "BPETokenizer", "StreamingDecoder", "build_tokenizer",
+           "save_checkpoint", "load_checkpoint", "DEFAULT_CHECKPOINT_DIR"]
