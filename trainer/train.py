@@ -2,6 +2,8 @@ import logging
 import torch
 from tqdm import tqdm
 
+from utils import perplexity
+
 logger = logging.getLogger(__name__)
 
 
@@ -27,7 +29,8 @@ def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, t
             progress.set_postfix(loss=loss.item())
 
         avg_loss = total_loss / len(train_dataloader)
-        logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}, Learning Rate: {optimizer.param_groups[0]["lr"]:.6f}')
+        train_ppl = perplexity(avg_loss)
+        logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Loss: {avg_loss:.4f}, Perplexity: {train_ppl:.2f}, Learning Rate: {optimizer.param_groups[0]["lr"]:.6f}')
 
 
         # Evaluate on the test set
@@ -41,11 +44,14 @@ def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, t
                 total_test_loss += test_loss.item()
 
             avg_test_loss = total_test_loss / len(test_dataloader)
-            logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Test Loss: {avg_test_loss:.4f}')
+            test_ppl = perplexity(avg_test_loss)
+            logger.info(f'Epoch [{epoch + 1}/{num_epochs}], Average Test Loss: {avg_test_loss:.4f}, Perplexity: {test_ppl:.2f}')
 
         if metrics_logger is not None:
             metrics_logger.log(
                 epoch=epoch + 1,
                 train_loss=avg_loss,
                 val_loss=avg_test_loss,
+                train_perplexity=train_ppl,
+                val_perplexity=test_ppl,
             )

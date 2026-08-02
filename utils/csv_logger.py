@@ -3,7 +3,7 @@ import json
 import os
 from datetime import datetime
 
-DEFAULT_FIELDS = ["epoch", "train_loss", "val_loss"]
+DEFAULT_FIELDS = ["epoch", "train_loss", "val_loss", "train_perplexity", "val_perplexity"]
 
 
 class CSVLogger:
