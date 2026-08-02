@@ -11,6 +11,6 @@ num_epochs: 20
 temperature: 1.0
 
 tokenizer:
-  vocab_size: 1024
+  vocab_size: 256
   output_dir: data/tokenizers
   # path: data/tokenizers/tinyshakes-1024.json
