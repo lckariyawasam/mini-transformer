@@ -3,7 +3,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-class EncodeDecode:
+class CharacterEncoder:
     def __init__(self, text):
         characters = sorted(set(text))
         self.encoder = {char: idx for idx, char in enumerate(characters)}
@@ -25,7 +25,7 @@ if __name__ == "__main__":
 
     # Example usage
     text = "Hello, World!"
-    encoder_decoder = EncodeDecode(text)
+    encoder_decoder = CharacterEncoder(text)
 
     encoded = encoder_decoder.encode(text)
     logger.info("Encoded: %s", encoded)
