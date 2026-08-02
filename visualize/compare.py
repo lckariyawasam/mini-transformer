@@ -5,8 +5,11 @@ runs directory and renders a single self-contained, interactive HTML report:
 one loss-curve panel per metric, a shared toggleable legend, and a config diff
 table. Stdlib only -- no pip installs, works offline.
 
+Only the most recent runs are included by default -- see ``--num-runs``.
+
 Usage:
-    python visualize/compare.py                 # reads ./runs, opens the report
+    python visualize/compare.py                 # last 5 runs in ./runs, opens the report
+    python visualize/compare.py --num-runs 10   # last 10 runs (0 for all)
     python visualize/compare.py --runs-dir runs --out report.html --no-open
 """
 import argparse
@@ -20,17 +23,26 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 X_FIELD = "epoch"  # column used for the x-axis when present
+DEFAULT_NUM_RUNS = 5  # a full runs/ dir gets unreadable fast; show the recent ones
 
 
-def load_runs(runs_dir):
+def load_runs(runs_dir, num_runs=None):
     """Return a list of run dicts sorted by name.
 
     Each run: {name, x (list|None), metrics {name: [float|None]}, config {}}.
     A metric is any numeric column other than the x-axis column; this keeps the
     loader working even if a run uses custom fieldnames.
+
+    ``num_runs`` keeps only the most recent N runs. Run names are timestamps
+    (see ``utils.csv_logger``), so sorting by name is chronological and "most
+    recent" is just the tail of the sorted list. ``None`` or 0 loads all runs.
     """
+    csv_paths = sorted(glob.glob(os.path.join(runs_dir, "*.csv")))
+    if num_runs:
+        csv_paths = csv_paths[-num_runs:]
+
     runs = []
-    for csv_path in sorted(glob.glob(os.path.join(runs_dir, "*.csv"))):
+    for csv_path in csv_paths:
         with open(csv_path, newline="") as f:
             reader = csv.DictReader(f)
             fields = reader.fieldnames or []
@@ -93,9 +105,14 @@ def main():
     parser.add_argument("--runs-dir", default="runs", help="directory of <run>.csv/.json files (default: runs)")
     parser.add_argument("--out", default=None, help="output HTML path (default: <runs-dir>/compare.html)")
     parser.add_argument("--no-open", action="store_true", help="do not open the report in a browser")
+    parser.add_argument("-n", "--num-runs", type=int, default=DEFAULT_NUM_RUNS,
+                        help=f"compare only the N most recent runs, 0 for all (default: {DEFAULT_NUM_RUNS})")
     args = parser.parse_args()
 
-    runs = load_runs(args.runs_dir)
+    if args.num_runs < 0:
+        raise SystemExit("--num-runs must be 0 (all runs) or a positive number.")
+
+    runs = load_runs(args.runs_dir, num_runs=args.num_runs)
     if not runs:
         raise SystemExit(f"No runs found in {args.runs_dir!r} (looked for *.csv).")
 
