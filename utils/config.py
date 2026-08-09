@@ -21,6 +21,7 @@ CONFIG_SIMPLE = {
     "batch_size": 16,
     "num_epochs": 20,
     "temperature": 1.0,
+    "rope": True,
     "tokenizer": {
         "vocab_size": 1024,
         "output_dir": "data/tokenizers",

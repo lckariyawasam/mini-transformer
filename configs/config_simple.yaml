@@ -9,6 +9,7 @@ context_len: 32
 batch_size: 16
 num_epochs: 20
 temperature: 1.0
+rope: true
 
 tokenizer:
   vocab_size: 256

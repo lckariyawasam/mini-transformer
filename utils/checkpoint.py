@@ -53,7 +53,11 @@ def load_checkpoint(path, model, optimizer=None, lr_scheduler=None, device=None)
     # plain tensors and a config dict, so nothing here needs the escape hatch.
     checkpoint = torch.load(path, map_location=device, weights_only=True)
 
-    model.load_state_dict(checkpoint["model_state_dict"])
+    state_dict = {
+        key: value for key, value in checkpoint["model_state_dict"].items()
+        if not key.endswith(("cos_table", "sin_table", "causal_mask", "inv_freq"))
+    }
+    model.load_state_dict(state_dict)
     if device is not None:
         model.to(device)
 

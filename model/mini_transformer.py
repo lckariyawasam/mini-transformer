@@ -8,10 +8,10 @@ logger = logging.getLogger(__name__)
 
 
 class TransformerBlock(nn.Module):
-    def __init__(self, embed_dim, num_heads, dropout=0, seq_len=32):
+    def __init__(self, embed_dim, num_heads, dropout=0, seq_len=32, rope=True):
         super(TransformerBlock, self).__init__()
         self.ln1 = nn.LayerNorm(embed_dim)
-        self.attention = MultiHeadAttention(embed_dim, num_heads, dropout, seq_len)
+        self.attention = MultiHeadAttention(embed_dim, num_heads, dropout, seq_len, rope)
         self.ln2 = nn.LayerNorm(embed_dim)
         self.mlp = nn.Sequential(
             nn.Linear(embed_dim, embed_dim * 4),
@@ -39,18 +39,21 @@ class TransformerBlock(nn.Module):
 
 
 class Transformer(nn.Module):
-    def __init__(self, vocab_size, dims=64, num_heads=4, num_layers=2, dropout=0, context_len=32, **kwargs):
+    def __init__(self, vocab_size, dims=64, num_heads=4, num_layers=2, dropout=0, context_len=32, rope=True, **kwargs):
         super(Transformer, self).__init__()
         self.vocab_size = vocab_size
         self.dims = dims
         self.seq_len = context_len
+        self.rope = rope
 
         self.token_embedding = nn.Embedding(vocab_size, dims)
-        self.positional_embedding = nn.Embedding(context_len, dims)
-        self.register_buffer("position_ids", torch.arange(context_len, dtype=torch.long))
+
+        if not rope:
+            self.positional_embedding = nn.Embedding(context_len, dims)
+            self.register_buffer("position_ids", torch.arange(context_len, dtype=torch.long))
         self.embedding_dropout = nn.Dropout(dropout)
         self.transformer_blocks = nn.Sequential(
-            *[TransformerBlock(dims, num_heads, dropout, context_len) for _ in range(num_layers)]
+            *[TransformerBlock(dims, num_heads, dropout, context_len, rope) for _ in range(num_layers)]
         )
         # Final layer normalization is added since pre normalization is used in the transformer blocks
         self.final_ln = nn.LayerNorm(dims) 
@@ -63,13 +66,15 @@ class Transformer(nn.Module):
 
     def forward(self, x):
         assert x.dim() == 2, "Input tensor must be of shape (batch_size, seq_len)"
-        assert x.size(1) <= self.seq_len, "Input sequence length exceeds the maximum sequence length of the model"
+        if not self.rope:
+            assert x.size(1) <= self.seq_len, "Input sequence length exceeds the maximum sequence length of the model"
 
         # NOTE: train/eval mode is the caller's responsibility (see training_loop and generate).
         # Forcing it here would re-enable dropout during evaluation and generation.
 
-        token_embeddings = self.token_embedding(x)
-        x = token_embeddings + self.positional_embedding(self.position_ids[:x.size(1)])
+        x = self.token_embedding(x)
+        if not self.rope:
+            x = x + self.positional_embedding(self.position_ids[:x.size(1)])
         x = self.embedding_dropout(x)
 
         x = self.transformer_blocks(x)
@@ -93,8 +98,8 @@ class Transformer(nn.Module):
         try:
             with torch.no_grad():  # Disable gradient computation for generation
                 for _ in range(max_new_tokens):
-                    # Ensure the input sequence does not exceed the model's context length
-                    if generated.size(1) > self.seq_len:
+                    # Context crop the sequence when RoPE is not used
+                    if not self.rope and generated.size(1) > self.seq_len:
                         generated = generated[:, -self.seq_len:]
 
                     logits = self.forward(generated)
