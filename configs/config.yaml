@@ -1,6 +1,6 @@
 # Full-size training config
 # vocab_size is derived from the tokenizer at startup; see tokenizer.vocab_size below.
-data_path: data/shakespeare.txt
+data_path: data/sherlock.txt
 dims: 384
 num_heads: 6
 num_layers: 6
@@ -8,8 +8,11 @@ dropout: 0.1
 context_len: 256
 batch_size: 16
 num_epochs: 20
-temperature: 1.0
 rope: true
+
+# Generation
+starting_text: "Why would \n"
+temperature: 1.0
 
 tokenizer:
   vocab_size: 1024

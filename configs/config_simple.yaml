@@ -9,6 +9,8 @@ context_len: 32
 batch_size: 16
 num_epochs: 20
 temperature: 1.0
+# Prompt used to seed generation after training.
+starting_text: "Why would\n"
 rope: true
 
 tokenizer:

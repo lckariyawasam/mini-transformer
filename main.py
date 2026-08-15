@@ -65,6 +65,8 @@ if __name__ == "__main__":
                         help="Override the number of epochs from the config.")
     parser.add_argument("--data-path", type=str, default=None,
                         help="Override the training corpus path from the config.")
+    parser.add_argument("--starting-text", type=str, default=None,
+                        help="Override the generation prompt from the config.")
     parser.add_argument("--save-checkpoint", action="store_true",
                         help="Save a checkpoint to runs/checkpoint after training.")
     args = parser.parse_args()
@@ -150,7 +152,7 @@ if __name__ == "__main__":
     # No trailing space: BPE attaches a leading space to the following word, so
     # " " on its own is a token the model almost never sees mid-text (0.3% of
     # the corpus) and conditioning on it derails the first few generated tokens.
-    starting_text = "ROMEO:\n"
+    starting_text = args.starting_text if args.starting_text is not None else config["starting_text"]
     starting_text_encoded = tokenizer.encode(starting_text)
     starting_text_tensor = torch.tensor([starting_text_encoded], device=device)
     print("Starting text:", starting_text)
