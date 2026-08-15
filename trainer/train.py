@@ -7,22 +7,33 @@ from utils import perplexity
 logger = logging.getLogger(__name__)
 
 
-def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, test_dataloader, device, num_epochs=10, metrics_logger=None):
+def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, test_dataloader, device, num_epochs=10, metrics_logger=None, amp=False):
+    scaler = torch.amp.GradScaler(device.type, enabled=amp)
+    # Pinned host memory (set up by the dataloader) is what makes the async copy
+    # legal; without it non_blocking silently falls back to a sync copy.
+    non_blocking = getattr(train_dataloader, "pin_memory", False)
+
     for epoch in range(num_epochs):
         model.train()
         total_loss = 0
         progress = tqdm(train_dataloader, desc=f"Epoch {epoch + 1}/{num_epochs}")
         for x, y in progress:
-            x, y = x.to(device), y.to(device)
+            x = x.to(device, non_blocking=non_blocking)
+            y = y.to(device, non_blocking=non_blocking)
             optimizer.zero_grad(set_to_none=True)
-            output = model(x)
-            loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
-            loss.backward()
+            with torch.amp.autocast(device.type, dtype=torch.float16, enabled=amp):
+                output = model(x)
+                loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
+            scaler.scale(loss).backward()
 
-            # Gradient clipping to prevent exploding gradients
+            # Gradient clipping to prevent exploding gradients. Gradients have to
+            # come out of the loss scaler's units first, or the clip threshold
+            # would be applied to numbers that are ~65k times too large.
+            scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
 
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             lr_scheduler.step()  # Advance the LR schedule once per optimizer step
 
             total_loss += loss.item()
@@ -39,9 +50,11 @@ def training_loop(model, optimizer, criterion, lr_scheduler, train_dataloader, t
             total_test_loss = 0
             total_test_samples = 0
             for x, y in test_dataloader:
-                x, y = x.to(device), y.to(device)
-                output = model(x)
-                test_loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
+                x = x.to(device, non_blocking=non_blocking)
+                y = y.to(device, non_blocking=non_blocking)
+                with torch.amp.autocast(device.type, dtype=torch.float16, enabled=amp):
+                    output = model(x)
+                    test_loss = criterion(output.view(-1, output.size(-1)), y.view(-1))
                 # Weight by batch size: the strided validation set does not drop
                 # its last (partial) batch, so a plain mean over batches would
                 # over-weight the tail.

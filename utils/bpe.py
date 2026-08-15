@@ -8,6 +8,7 @@ the format; we serialise to JSON, so ints are fine and there is one less layer
 to reason about.
 """
 
+import array
 import codecs
 import json
 import logging
@@ -27,6 +28,33 @@ GPT2_SPLIT_PATTERN = r"""'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p
 # The 256 raw byte values occupy the bottom of the vocabulary; merges are
 # numbered from here upwards.
 BYTE_VOCAB_SIZE = 256
+
+# How much text `encode_to_array` processes at a time.
+DEFAULT_BLOCK_CHARS = 1 << 20
+
+
+def iter_text_blocks(text, block_chars=DEFAULT_BLOCK_CHARS):
+    """Yield `text` in blocks, cut so that no pre-token can straddle a boundary.
+
+    Each cut is pushed forward to the start of the next whitespace run, so every
+    block ends on a non-space character and the whitespace goes with the block
+    that follows. That side matters: the split pattern's letter and number
+    branches begin with an optional space (this is what makes " the" one token),
+    so cutting after the whitespace instead would strand that space as a token
+    of its own and change the ids at every boundary.
+
+    With the cut on this side, no branch of the pattern can match across the
+    join, and tokenizing block-by-block gives exactly the same ids as
+    tokenizing the whole string at once.
+    """
+    start = 0
+    length = len(text)
+    while start < length:
+        end = min(start + block_chars, length)
+        while end < length and not text[end].isspace():
+            end += 1
+        yield text[start:end]
+        start = end
 
 
 def count_pairs(symbols, counts=None, weight=1):
@@ -87,7 +115,12 @@ class BPETokenizer:
             raise ValueError(f"vocab_size must be at least {BYTE_VOCAB_SIZE}, got {vocab_size}")
 
         num_merges = vocab_size - BYTE_VOCAB_SIZE
-        chunk_counts = Counter(self.compiled_pattern.findall(text))
+        # finditer rather than findall: on a large corpus the intermediate list
+        # of every pre-token in the text costs far more memory than the counter
+        # it collapses into.
+        chunk_counts = Counter()
+        for block in iter_text_blocks(text):
+            chunk_counts.update(match.group() for match in self.compiled_pattern.finditer(block))
         # Each unique chunk becomes a mutable list of byte ids, paired with how
         # often it occurs in the corpus.
         chunks = [(list(chunk.encode("utf-8")), count) for chunk, count in chunk_counts.items()]
@@ -156,6 +189,24 @@ class BPETokenizer:
                 cached = self._encode_chunk(chunk)
                 self.cache[chunk] = cached
             tokens.extend(cached)
+        return tokens
+
+
+    def encode_to_array(self, text, block_chars=DEFAULT_BLOCK_CHARS, log_every_mb=64):
+        """Encode a whole corpus into an `array('i')` of token ids.
+        """
+        tokens = array.array("i")
+        chars_done = 0
+        next_log = log_every_mb * (1 << 20)
+        for block in iter_text_blocks(text, block_chars):
+            tokens.extend(self.encode(block))
+            chars_done += len(block)
+            if log_every_mb and chars_done >= next_log:
+                logger.info(
+                    "Encoded %d / %d MB (%d tokens so far)",
+                    chars_done >> 20, len(text) >> 20, len(tokens),
+                )
+                next_log += log_every_mb * (1 << 20)
         return tokens
 
 

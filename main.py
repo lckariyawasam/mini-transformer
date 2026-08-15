@@ -92,11 +92,16 @@ if __name__ == "__main__":
     temperature = config.get("temperature", 1.0)
     logger.info("Using sampling temperature: %s", temperature)
 
+    # Mixed precision is a large win on CUDA and unhelpful-to-harmful elsewhere
+    amp = config.get("amp", device.type == "cuda")
+    logger.info("Using mixed precision (fp16): %s", amp)
+
     # The dataloaders own the tokenizer: it has to be fit after the train/test
     # split so its merges never see held-out text.
     dataset_name = os.path.splitext(os.path.basename(data_path))[0]
+    test_size = config.get("test_size", 0.1)
     train_dataloader, test_dataloader, tokenizer = get_train_test_dataloaders(
-        data, config, dataset_name=dataset_name, test_size=0.1,
+        data, config, dataset_name=dataset_name, test_size=test_size,
         context_len=config["context_len"], batch_size=batch_size,
     )
 
@@ -119,7 +124,7 @@ if __name__ == "__main__":
         optimizer, warm_up_steps=warm_up_steps, total_steps=total_steps, eta_min=1e-8
     )
 
-    metrics_logger = CSVLogger(config={**config, "batch_size": batch_size, "num_epochs": num_epochs, "device": str(device)})
+    metrics_logger = CSVLogger(config={**config, "batch_size": batch_size, "num_epochs": num_epochs, "device": str(device), "amp": amp})
     logger.info("Logging metrics to: %s", metrics_logger.path)
     logger.info("Logging config to: %s", metrics_logger.config_path)
 
@@ -133,6 +138,7 @@ if __name__ == "__main__":
         device,
         num_epochs=num_epochs,
         metrics_logger=metrics_logger,
+        amp=amp,
     )
 
     if args.save_checkpoint:

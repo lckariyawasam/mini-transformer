@@ -5,3 +5,7 @@ runs
 data/tokenizers
 
 __pycache__
+
+# Downloaded corpora and encoded-token caches (large, reproducible)
+data/tinystories*.txt
+data/token_cache

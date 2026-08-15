@@ -1,0 +1,25 @@
+data_path: data/tinystories.txt
+test_size: 0.02 ## Since the dataset is large
+dims: 384
+num_heads: 6
+num_layers: 6
+dropout: 0.0
+context_len: 256
+# Sized for a 16 GB T4; drop to 16-32 on a smaller card or on MPS/CPU.
+batch_size: 64
+num_epochs: 4
+rope: true
+
+# fp16 mixed precision. Left unset it follows the device (on for CUDA, off
+# otherwise), which is what you want -- a T4's tensor cores are fp16-only, and
+# the fp32 path leaves most of the card idle.
+# amp: true
+
+# Generation
+starting_text: "Over the mountain"
+temperature: 0.8
+
+tokenizer:
+  vocab_size: 4096
+  output_dir: data/tokenizers
+  train_sample_chars: 20000000

@@ -3,6 +3,7 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 from .train_test_split import train_test_split
 from .tokenizer import build_tokenizer
+from .token_cache import encode_cached
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,8 @@ def get_train_test_dataloaders(data, config=None, tokenizer=None, dataset_name="
             raise ValueError("Either a config (to build a tokenizer) or a tokenizer must be provided.")
         tokenizer = build_tokenizer(config, train_data, dataset_name=dataset_name)
 
-    train_dataset = SimpleTextDataset(train_data, tokenizer, context_len)
+    train_dataset = SimpleTextDataset(train_data, tokenizer, context_len,
+                                      cache_name=f"{dataset_name}-train")
     train_dataloader = EncodedTextDataloader(train_dataset, batch_size=batch_size, shuffle=True, drop_last=True)
 
     # Validation walks the split with a stride equal to the context length: a
@@ -72,8 +74,15 @@ def get_train_test_dataloaders(data, config=None, tokenizer=None, dataset_name="
     # eval for the losses to be comparable. drop_last=False keeps the last
     # partial *batch*, so the window set does not depend on batch_size; the
     # training loop weights each batch by its size to compensate.
-    test_dataset = SimpleTextDataset(test_data, tokenizer, context_len, stride=context_len)
+    test_dataset = SimpleTextDataset(test_data, tokenizer, context_len, stride=context_len,
+                                     cache_name=f"{dataset_name}-test")
     test_dataloader = EncodedTextDataloader(test_dataset, batch_size=batch_size, shuffle=False, drop_last=False)
+
+    logger.info(
+        "Train: %d tokens, %d batches/epoch | validation: %d tokens, %d windows",
+        len(train_dataset.encoded), len(train_dataloader),
+        len(test_dataset.encoded), len(test_dataset),
+    )
 
     return train_dataloader, test_dataloader, tokenizer
 
@@ -83,7 +92,7 @@ class SimpleTextDataset(Dataset):
     A simple dataset for text data. It encodes the text into integer token ids using a tokenizer.
     Each sample consists of a context window of tokens and the corresponding target tokens (next token in the sequence).
     """
-    def __init__(self, data, tokenizer, context_len=256, stride=None):
+    def __init__(self, data, tokenizer, context_len=256, stride=None, cache_name=None):
         # The tokenizer is required rather than built here: the same instance has
         # to be shared by the training and validation datasets so their ids mean
         # the same thing, and so the corpus is only encoded once.
@@ -101,7 +110,13 @@ class SimpleTextDataset(Dataset):
         # so encoding per-item would re-encode each character ~context_len times
         # every epoch. int32 holds any vocab we are likely to train; the sliced
         # view is cast to long on demand in __getitem__.
-        self.encoded = torch.tensor(self.tokenizer.encode(data), dtype=torch.int32)
+        #
+        # Encoding is pure Python and takes minutes on a corpus the size of the
+        # TinyStories slice, so the result is memoised to disk under `cache_name`
+        # (keyed on the text and the tokenizer, so it can't go stale).
+        self.encoded = encode_cached(
+            data, self.tokenizer, name=cache_name or "corpus"
+        )
 
     def __len__(self):
         if self.stride is None:
@@ -130,8 +145,25 @@ class SimpleTextDataset(Dataset):
 
 
 class EncodedTextDataloader(DataLoader):
-    def __init__(self, dataset, batch_size=1, shuffle=False, drop_last=False, **kwargs):
-        super().__init__(dataset, batch_size=batch_size, shuffle=shuffle, drop_last=drop_last, **kwargs)
+    """DataLoader with GPU-friendly defaults.
+
+    On CUDA, batches are collated in worker processes and staged in pinned
+    memory so the host-to-device copy can overlap with compute. On CPU/MPS both
+    settings are pure overhead (there is no separate device memory to stage
+    into), so they default off.
+    """
+
+    def __init__(self, dataset, batch_size=1, shuffle=False, drop_last=False,
+                 num_workers=None, pin_memory=None, **kwargs):
+        on_cuda = torch.cuda.is_available()
+        num_workers = 2 if num_workers is None and on_cuda else (num_workers or 0)
+        pin_memory = on_cuda if pin_memory is None else pin_memory
+        if num_workers > 0:
+            # Respawning workers every epoch would re-fork the encoded corpus
+            # each time for no benefit.
+            kwargs.setdefault("persistent_workers", True)
+        super().__init__(dataset, batch_size=batch_size, shuffle=shuffle, drop_last=drop_last,
+                         num_workers=num_workers, pin_memory=pin_memory, **kwargs)
 
 
 if __name__ == "__main__":

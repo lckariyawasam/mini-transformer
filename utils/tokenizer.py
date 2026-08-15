@@ -21,6 +21,12 @@ DEFAULT_TOKENIZER_CONFIG = {
     # Unset by default: train from scratch. Point this at a saved tokenizer to
     # reuse it instead of retraining.
     "path": None,
+    # Cap on how much text the merges are learned from. None means the whole
+    # training split. The merge counts are dominated by common words, so the
+    # learned vocabulary stops changing long before a large corpus is exhausted
+    # while training time keeps growing with it -- capping trades nothing real
+    # for a large speedup on corpora like TinyStories.
+    "train_sample_chars": None,
 }
 
 
@@ -49,6 +55,13 @@ def build_tokenizer(config, text, dataset_name="dataset"):
                 path, tokenizer.get_vocab_size(), vocab_size, tokenizer.get_vocab_size(),
             )
         return tokenizer
+
+    sample_chars = tokenizer_config.get("train_sample_chars")
+    if sample_chars and len(text) > sample_chars:
+        logger.info(
+            "Learning merges from the first %d of %d characters.", sample_chars, len(text)
+        )
+        text = text[:sample_chars]
 
     tokenizer = BPETokenizer().train(text, vocab_size=vocab_size)
 
