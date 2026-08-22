@@ -1,0 +1,34 @@
+# Simple English Wikipedia. Fetch the corpus first:
+#     python3 scripts/download_simplewiki.py
+data_path: data/simplewiki.txt
+test_size: 0.02 ## Since the dataset is large
+dims: 384
+num_heads: 6
+num_layers: 6
+dropout: 0.0
+context_len: 256
+# Sized for a 16 GB T4; drop to 16-32 on a smaller card or on MPS/CPU.
+batch_size: 64
+# Fewer passes than TinyStories: the corpus is a similar size but far more
+# varied, so the model is nowhere near memorising it and extra epochs mostly buy
+# overfitting on the topics that happen to be common.
+num_epochs: 3
+rope: true
+
+# fp16 mixed precision. Left unset it follows the device (on for CUDA, off
+# otherwise), which is what you want -- a T4's tensor cores are fp16-only, and
+# the fp32 path leaves most of the card idle.
+# amp: true
+
+# Generation. Wikipedia articles open with the title and then a definition, so
+# a bare noun phrase is the prompt shape the model has actually been trained on.
+starting_text: "The Moon is"
+temperature: 0.8
+
+tokenizer:
+  # Larger than the 1024 used for the small literary corpora: encyclopedic text
+  # carries a lot of proper nouns. Still modest, which suits Simple English --
+  # the whole point of the edition is a restricted core vocabulary.
+  vocab_size: 4096
+  output_dir: data/tokenizers
+  train_sample_chars: 20000000

@@ -20,7 +20,8 @@ Usage:
 import argparse
 import logging
 import os
-import urllib.request
+
+from hf_download import open_url
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -40,8 +41,7 @@ MB = 1024 * 1024
 
 def download_prefix(url, num_bytes):
     """Fetch the first `num_bytes` bytes of `url`, or the whole file if it is smaller."""
-    request = urllib.request.Request(url, headers={"Range": f"bytes=0-{num_bytes - 1}"})
-    with urllib.request.urlopen(request) as response:
+    with open_url(url, headers={"Range": f"bytes=0-{num_bytes - 1}"}) as response:
         # 206 means the range was honoured; a 200 means the server ignored it and
         # is sending everything, which urlopen will happily stream in full.
         if response.status not in (200, 206):

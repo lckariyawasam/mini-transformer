@@ -8,4 +8,6 @@ __pycache__
 
 # Downloaded corpora and encoded-token caches (large, reproducible)
 data/tinystories*.txt
+data/simplewiki*.txt
+data/simplewiki*.parquet*
 data/token_cache
